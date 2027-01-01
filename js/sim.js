@@ -243,7 +243,7 @@ class Game {
     else if (!a) { this.idleT = (this.idleT || 0) + dt; if (this.idleT > 8 && d && c.s > (c.check ? this.world.len * this.world.map.check : 0)) { c.s -= dt * 22; c.back = true; } }
     c.s = Math.max(c.s, c.check ? this.world.len * this.world.map.check : 0); Object.assign(c, this.world.at(c.s)); this.cartMax = Math.max(this.cartMax, c.s / this.world.len);
     for (const h of this.heroes) if (!h.dead && h.team === A && dist(h, c) < 165) this.healHero(h, 10 * dt, null, true);
-    if (!c.check && c.s >= this.world.len * this.world.map.check) { c.check = true; this.time += 120; this.ev('check', {}); }
+    if (!c.check && c.s >= this.world.len * this.world.map.check) { c.check = true; this.time += 120; this.overtime = false; this.otT = 0; this.ev('check', {}); }
     if (c.s >= this.world.len) return this.endRound(A);
     this.time = Math.max(0, this.time - dt);
     if (this.time <= 0) {
