@@ -1,0 +1,186 @@
+// 画面と入力。ゲーム本体(sim.js)を動かし、メニューとHUDを更新する。
+{
+  const $ = id => document.getElementById(id), KEYS = { fire: '左クリック', alt: '右クリック', shift: 'Shift', e: 'E', q: 'Q' };
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+  const save = (() => { try { return JSON.parse(localStorage.getItem('topwatch') || '{}'); } catch { return {}; } })();
+  const set = { hero: HEROES[save.hero] ? save.hero : 'ren', mode: MODES[save.mode] ? save.mode : 'control', diff: DIFFS[save.diff] ? save.diff : 'easy', vol: save.vol ?? .5 };
+  const store = () => { try { localStorage.setItem('topwatch', JSON.stringify(set)); } catch { /* 保存できなくても遊べる */ } };
+  const R = new Renderer($('view')); Sound.vol = set.vol; $('vol').value = set.vol;
+  let room = null, hosting = false, snapN = 0, snapT = 0, out = [], g = new Game({ attract: true }), playing = false, paused = false, acc = 0, last = performance.now(), over = 0;
+  const keys = new Set(), mouse = { x: innerWidth / 2, y: innerHeight / 2, l: false, r: false }, touch = { on: false, mx: 0, my: 0, ax: 1, ay: 0, fire: false, btn: {} };
+
+  // ---- メニュー ----
+  const pickBtn = (id, on, act) => { const b = el('button', 'pick'); b.style.setProperty('--c', HEROES[id].color); b.append(el('canvas'), HEROES[id].name); b.setAttribute('aria-pressed', on); b.onclick = act; b.dataset.id = id; return b; };
+  for (const r in ROLES) { const f = el('fieldset'); f.append(el('legend', '', ROLES[r])); HERO_IDS.filter(k => HEROES[k].role === r).forEach(k => f.append(pickBtn(k, false, () => room ? want({ hero: k }) : choose(k)))); $('roster').append(f); }
+  function seg(box, data, key, after) { for (const k in data) { const b = el('button', '', data[k].name); b.setAttribute('role', 'radio'); b.onclick = () => { if (room && !room.isHost) return; set[key] = k; upd(); store(); if (room) { room.info = { mode: set.mode, diff: set.diff }; room.share(); } }; b.dataset.k = k; $(box).append(b); } const upd = () => { for (const b of $(box).children) b.setAttribute('aria-checked', b.dataset.k === set[key]); after && after(); }; upd(); segs.push(upd); }
+  const segs = []; seg('modes', MODES, 'mode', () => { $('mdesc').textContent = MODES[set.mode].desc; });
+  seg('diffs', Object.fromEntries(Object.entries(DIFFS).map(([k, v]) => [k, { name: '敵: ' + v.name }])), 'diff');
+  function choose(id) {
+    set.hero = id; store(); const h = HEROES[id]; document.documentElement.style.setProperty('--hero', h.color);
+    $('role').textContent = ROLES[h.role] + ' / HP ' + h.hp; $('hname').textContent = h.name; $('tag').textContent = h.tag;
+    $('abils').replaceChildren(...Object.entries(h.kit).map(([k, a]) => { const d = el('div'), t = el('dt', '', KEYS[k]), x = el('dd'); x.append(el('b', '', a[0]), a[1]); d.append(t, x); return d; }));
+    for (const b of document.querySelectorAll('#roster .pick')) b.setAttribute('aria-pressed', b.dataset.id === id);
+    portrait($('big'), id, 0, 1.08, -.6);
+  }
+  const mugs = root => root.querySelectorAll('.pick').forEach(b => portrait(b.firstChild, b.dataset.id, 0, .95));
+  choose(set.hero); mugs($('roster'));
+  $('start').onclick = () => room ? hostStart() : start();
+  function start(made) {
+    Sound.start(); g = made || new Game(set); hudCache = {}; sig = ''; playing = true; over = 0; acc = 0; keys.clear(); mouse.l = mouse.r = false; $('menu').hidden = true; $('hud').hidden = false; $('feed').replaceChildren(); $('ultline').replaceChildren(); $('toast').textContent = ''; document.body.classList.add('play'); document.activeElement.blur(); setPause(false); kitHud(); R.cam.x = g.player.x; R.cam.y = g.player.y;
+  }
+  function menu() { playing = false; hosting = false; out = []; $('lag').textContent = ''; g = new Game({ attract: true }); setPause(false); $('swap').hidden = true; $('board').hidden = true; $('hud').hidden = true; $('menu').hidden = false; document.body.classList.remove('play'); choose(set.hero); mugs($('roster')); }
+
+  // ---- 一時停止・結果・ヒーロー変更 ----
+  const help = () => { const d = el('div', 'keys'), h = g.player.def; for (const [k, v] of [['WASD', '移動'], ['マウス', '狙う'], ...Object.entries(h.kit).map(([k, a]) => [KEYS[k], a[0]]), ['R', 'リロード'], ['H', 'ヒーロー変更(スポーン内・復活待ち)'], ['Tab', 'スコア表'], ['Esc / P', '一時停止']]) { const p = el('p'); p.append(el('b', '', k), v); d.append(p); } return d; };
+  function setPause(v, result) {
+    paused = v; $('pause').hidden = !v; if (!v) return; keys.clear(); mouse.l = mouse.r = false; $('board').hidden = true;
+    $('resume').hidden = !!(result && room && !room.isHost); $('quit').textContent = !room ? 'メニューへ戻る' : room.isHost ? '試合を終えて部屋へ' : '部屋を出る';
+    const won = result && g.matchWinner === g.player.team; $('ptitle').textContent = result ? (won ? '勝利!' : '敗北…') : '一時停止'; $('resume').textContent = result ? 'もう一度' : '再開';
+    $('pbody').replaceChildren(...(result ? tables() : [help()])); if (room && !room.isHost && result) $('pbody').append(el('p', '', '部屋主が次の試合を始めるのを待っています。')); $('resume').focus();
+  }
+  $('resume').onclick = () => !over ? setPause(false) : room ? hostStart() : start();
+  $('quit').onclick = () => { if (!room) menu(); else if (room.isHost) { room.all({ k: 'lobby' }); menu(); drawRoom(); } else leave(); }; $('menuBtn').onclick = () => setPause(true);
+  $('vol').oninput = e => { set.vol = +e.target.value; Sound.start(); Sound.set(set.vol); store(); };
+  $('full').onclick = () => { const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (p) p.catch(() => {}); };
+
+  // ---- 友達と遊ぶ部屋 ----
+  const canNet = typeof Peer !== 'undefined' && !!window.RTCPeerConnection && window.top === window;
+  const msg = m => { $('rmsg').textContent = m || ''; }, who = () => ({ name: cleanName($('pname').value) || 'プレイヤー', hero: set.hero });
+  $('pname').value = save.name || ''; $('pname').onchange = () => { set.name = cleanName($('pname').value); store(); }; set.name = save.name;
+  const showRoom = v => { $('room').hidden = !v; $('coop').setAttribute('aria-expanded', v); if (v && !canNet) { $('entry').hidden = true; msg('友達と遊ぶ機能は、GitHubで公開したページで使えます。'); } };
+  $('coop').onclick = () => { if (!room) { showRoom($('room').hidden); if (!$('room').hidden) $('room').scrollIntoView({ block: 'nearest' }); } };
+  const cb = {
+    open() { room.info = { mode: set.mode, diff: set.diff }; drawRoom(); },
+    room() { if (room && !room.isHost && room.info && MODES[room.info.mode] && DIFFS[room.info.diff]) { set.mode = room.info.mode; set.diff = room.info.diff; segs.forEach(f => f()); } drawRoom(); },
+    joined(L) { if (!hosting) return; const p = room.players.find(q => q.pid === L.pid), h = g.join(L.pid, p.name); if (!h) return; p.team = h.team; p.hero = h.id; room.share(); room.to(L.ev, { k: 'start', g: initFor(L.pid) }); toast(p.name + 'が参加した'); },
+    left(pid) { if (hosting) { const h = g.heroes.find(q => q.pid === pid); if (h) toast(h.name + 'が抜けたので、AIが引き継ぐ'); g.leave(pid); } },
+    swap(pid, id) { const h = hosting && g.heroes.find(q => q.pid === pid); if (h && typeof id === 'string' && Object.hasOwn(HEROES, id) && g.canSwap(h) && g.swap(id, h)) keepHero(pid, id); },
+    start(i) { set.room = undefined; start(new Mirror(i)); }, lobby() { if (playing) menu(); drawRoom(); },
+    snap(s) { if (playing && g.onSnap) g.onSnap(s, performance.now() / 1000); }, events(t, l) { if (playing && g.onEvents && Array.isArray(l)) g.onEvents(t, l); },
+    fail(why) { room = null; if (playing) menu(); segs.forEach(f => f()); drawRoom(); showRoom(true); msg(why); },
+  };
+  const keepHero = (pid, id) => { const p = room.players.find(q => q.pid === pid); if (p) { p.hero = id; for (const q of room.players) if (q !== p && q.team === p.team && q.hero === id) q.hero = room.freeHero(q.team, q.hero, q.pid); } };
+  const want = m => room.isHost ? room.edit('host', m) : room.send({ k: 'edit', ...m });
+  const initFor = pid => ({ mode: g.mode, diff: g.diff, world: WORLD_IDS.indexOf(g.world.id), heroes: g.heroes.map(h => [h.uid, HERO_IDS.indexOf(h.id), h.team, h.name || '']), you: g.heroes.find(h => h.pid === pid).uid });
+  function hostStart() { if (!room || !room.isHost) return; const G = new Game({ mode: set.mode, diff: set.diff, players: room.players, me: 'host' }); hosting = true; snapN = 0; snapT = 0; out = []; hostLast = performance.now(); start(G); for (const L of room.links.values()) if (L.in) { L.pad = new RemotePad(); room.to(L.ev, { k: 'start', g: initFor(L.pid) }); } }
+  function leave() { const r = room; room = null; if (r) r.close(); if (playing) menu(); drawRoom(); msg(''); }
+  function drawRoom() {
+    const on = !!(room && room.ready && room.info); $('entry').hidden = !!room || !canNet; $('lobby').hidden = !on; $('start').disabled = !!room && !room.isHost || !!room && !on; $('start').textContent = !room ? '出撃' : room.isHost ? '試合開始' : '開始待ち';
+    for (const b of document.querySelectorAll('.seg button')) b.disabled = !!room && !room.isHost; if (room) showRoom(true); if (!on) { if (!room) for (const b of document.querySelectorAll('#roster .pick')) b.disabled = false; return; }
+    msg(room.isHost ? 'このページを閉じると、全員の試合が終わります。' : ''); $('rcode').textContent = room.code; const me = room.players.find(p => p.pid === room.pid); if (!me) return;
+    if (!playing && me.hero !== set.hero) choose(me.hero);
+    for (const b of document.querySelectorAll('#roster .pick')) b.disabled = room.players.some(p => p !== me && p.team === me.team && p.hero === b.dataset.id);
+    const esc = room.info.mode !== 'control', atk = room.info.mode === 'defend' ? 1 : 0;
+    $('teams').replaceChildren(...[0, 1].map(T => { const d = el('div', '', 'チーム' + 'AB'[T] + (esc ? (T === atk ? '(攻撃)' : '(防衛)') : '')), L = room.players.filter(p => p.team === T); for (let i = 0; i < 5; i++) { const q = L[i], r = el('p', !q ? 'bot' : q === me ? 'me' : ''); r.append(el('span', '', q ? q.name : 'AI')); if (q && HEROES[q.hero]) r.append(el('span', '', HEROES[q.hero].name)); d.append(r); } return d; }));
+  }
+  $('mk').onclick = () => { Sound.start(); set.name = cleanName($('pname').value); store(); room = Room.host(cb, who()); drawRoom(); msg('部屋を作っています…'); };
+  const join = () => { const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 6) { msg('合言葉は6文字です。'); return; } Sound.start(); set.name = cleanName($('pname').value); store(); room = Room.join(cb, who(), c); drawRoom(); msg('部屋につないでいます…'); };
+  $('joinf').onsubmit = e => { e.preventDefault(); join(); }; $('leave').onclick = leave; $('flip').onclick = () => { const me = room.players.find(p => p.pid === room.pid); want({ team: 1 - me.team }); };
+  $('copy').onclick = () => { const u = location.href.split('#')[0] + '#' + room.code; navigator.clipboard.writeText(u).then(() => msg('招待URLをコピーしました。友達に送ってください。'), () => msg(u)); };
+  const fromUrl = () => { const c = location.hash.slice(1).toUpperCase(); if (/^[A-Z0-9]{6}$/.test(c) && !room && !playing) { $('code').value = c; showRoom(true); requestAnimationFrame(() => $('room').scrollIntoView({ block: 'nearest' })); if (canNet) msg('招待されています。名前を入れて「参加する」を押してください。'); } }; addEventListener('hashchange', fromUrl); fromUrl();
+  addEventListener('pagehide', () => { if (room) room.close(); });
+  function tables() {
+    return [g.player.team, 1 - g.player.team].map(T => { const t = el('table', T === g.player.team ? '' : 'b'), hd = el('tr'); [T === g.player.team ? '味方' : '敵', '撃破', 'アシスト', 'デス', 'ダメージ', '回復'].forEach(x => hd.append(el('th', '', x))); t.append(hd); for (const h of g.heroes.filter(q => q.team === T)) { const r = el('tr', h === g.player ? 'mine' : ''); [(h.name ? h.name + ' / ' : '') + h.def.name + (h === g.player && !h.name ? '(あなた)' : ''), h.k, h.a, h.d, Math.round(h.dmg), Math.round(h.heal)].forEach(x => r.append(el('td', '', x))); t.append(r); } return t; });
+  }
+  function openSwap() {
+    if (!playing || over || paused) return; if (!g.canSwap()) { toast('ヒーロー変更はスポーン内か復活待ちのときだけ'); return; }
+    $('swaps').replaceChildren(...HERO_IDS.filter(k => HEROES[k].role === g.player.def.role).map(k => pickBtn(k, k === g.player.id, () => { if (g.canSwap()) { if (g instanceof Mirror) room.send({ k: 'swap', id: k }); else if (g.swap(k)) { set.hero = k; store(); kitHud(); if (room) keepHero('host', k); } else toast('そのヒーローは味方が使っている'); } $('swap').hidden = true; }))); $('swap').hidden = false; mugs($('swap')); keys.clear();
+  }
+  $('swapx').onclick = () => { $('swap').hidden = true; }; $('deadswap').onclick = openSwap;
+
+  // ---- 入力 ----
+  addEventListener('keydown', e => {
+    if (!playing) return; const k = e.code; if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+    if (e.target.tagName === 'INPUT' && k !== 'Escape') return;
+    if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k) && !paused) e.preventDefault();
+    if (k === 'Escape' || k === 'KeyP') { if (!$('swap').hidden) $('swap').hidden = true; else if (!over && !e.repeat) setPause(!paused); return; }
+    if (k === 'KeyH' && !e.repeat) { $('swap').hidden ? openSwap() : $('swap').hidden = true; return; }
+    if (k === 'Tab' && !paused && !e.repeat) { $('board').replaceChildren(...tables()); $('board').hidden = false; }
+    if (!paused) keys.add(k);
+  });
+  addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Tab') $('board').hidden = true; });
+  addEventListener('blur', () => { keys.clear(); mouse.l = mouse.r = false; $('board').hidden = true; if (playing && !over && !room) setPause(true); });
+  const V = $('view'), where = e => { mouse.x = e.clientX; mouse.y = e.clientY; };
+  addEventListener('mousemove', where); V.addEventListener('mousedown', e => { if (touch.on && e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return; where(e); window.focus(); if (e.button === 0) mouse.l = true; if (e.button === 2) mouse.r = true; e.preventDefault(); });
+  addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; }); addEventListener('contextmenu', e => { if (playing) e.preventDefault(); });
+  // タッチ: 左半分で移動、右半分で狙って撃つ
+  const sticks = {}; const stick = (id, x, y) => { const i = $(id).firstChild; i.style.transform = `translate(${x * 40}px,${y * 40}px)`; };
+  V.addEventListener('touchstart', e => { e.preventDefault(); if (!touch.on) { touch.on = true; document.body.classList.add('touch'); kitHud(); } for (const t of e.changedTouches) { const L = t.clientX < innerWidth / 2; if (Object.values(sticks).some(s => s.L === L)) continue; sticks[t.identifier] = { L, x: t.clientX, y: t.clientY }; } }, { passive: false });
+  V.addEventListener('touchmove', e => { e.preventDefault(); for (const t of e.changedTouches) { const s = sticks[t.identifier]; if (!s) continue; let x = (t.clientX - s.x) / 48, y = (t.clientY - s.y) / 48; const l = hyp(x, y); if (l > 1) { x /= l; y /= l; } if (s.L) { touch.mx = x; touch.my = y; stick('ls', x, y); } else { if (l > .15) { touch.ax = x; touch.ay = y; } touch.fire = l > .4; stick('rs', x, y); } } }, { passive: false });
+  const tend = e => { for (const t of e.changedTouches) { const s = sticks[t.identifier]; if (!s) continue; delete sticks[t.identifier]; if (s.L) { touch.mx = touch.my = 0; stick('ls', 0, 0); } else { touch.fire = false; stick('rs', 0, 0); } } }; V.addEventListener('touchend', tend); V.addEventListener('touchcancel', tend);
+  function playerInput() {
+    const p = g.player, I = p.input, k = c => keys.has(c);
+    I.mx = (k('KeyD') || k('ArrowRight')) - (k('KeyA') || k('ArrowLeft')); I.my = (k('KeyS') || k('ArrowDown')) - (k('KeyW') || k('ArrowUp'));
+    I.fire = mouse.l; I.alt = mouse.r || k('Space'); I.shift = k('ShiftLeft') || k('ShiftRight'); I.e = k('KeyE'); I.q = k('KeyQ'); I.reload = k('KeyR');
+    if (touch.on) {
+      I.mx = I.mx || touch.mx; I.my = I.my || touch.my; for (const b of ['alt', 'shift', 'e', 'q']) I[b] = I[b] || !!touch.btn[b]; I.fire = I.fire || touch.fire;
+      let a = Math.atan2(touch.ay, touch.ax), best = .24; for (const e of g.enemies(p)) { const b = Math.atan2(e.y - p.y, e.x - p.x), d = Math.abs(angDiff(b, Math.atan2(touch.ay, touch.ax))); if (e.vis && d < best && dist(e, p) < 800) { best = d; a = b; } } I.ax = p.x + Math.cos(a) * 320; I.ay = p.y + Math.sin(a) * 320;
+    } else [I.ax, I.ay] = R.toWorld(mouse.x, mouse.y);
+  }
+
+  // ---- HUD ----
+  let abs = {}, teamEls = [], sig = '', toastT = 0, bannerT = 0, hudCache = {};
+  const txt = (id, v) => { if (hudCache[id] !== v) { hudCache[id] = v; $(id).textContent = v; } };
+  function kitHud() {
+    if (!playing) return; const p = g.player, K = $('kit'); kitOf = p.id; abs = {}; K.replaceChildren(); document.documentElement.style.setProperty('--hero', p.def.color);
+    for (const k of ['shift', 'e', 'alt']) { const d = el('div', 'ab'), c = el('em'); c.hidden = true; d.append(el('span', '', p.def.kit[k][0]), el('kbd', '', { shift: 'Shift', e: 'E', alt: '右クリック' }[k]), c); K.append(d); abs[k] = { d, c }; }
+    const am = el('div', 'ammo'); K.append(am); abs.ammo = am; am.hidden = !p.def.ammo; portrait($('mug'), p.id, 0, 1); $('me').style.setProperty('--tick', 100 / (p.max / 25) + '%');
+    $('tb').replaceChildren(...['shift', 'e', 'alt', 'q'].map(k => { const b = el('button', k, p.def.kit[k][0]); const on = v => e => { e.preventDefault(); touch.btn[k] = v; }; b.addEventListener('touchstart', on(true), { passive: false }); b.addEventListener('touchend', on(false)); b.addEventListener('touchcancel', on(false)); abs[k] = { ...abs[k], t: b }; return b; }));
+  }
+  const toast = (m, big) => { const t = $('toast'); t.replaceChildren(...(Array.isArray(m) ? m : [m])); toastT = big || 1.8; };
+  const banner = (m, s, T = 2.2) => { $('banner').replaceChildren(m, ...(s ? [el('small', '', s)] : [])); bannerT = T; };
+  function onEvent(e) {
+    const p = g.player; if (!p) return; const mine = T => T === p.team;
+    if (e.type === 'round') { const m = g.world.map.name; banner(g.escort ? m : `ラウンド${g.round} ${m}`, g.escort ? (mine(g.atkTeam) ? '荷車に近づいて、終点まで運べ' : '荷車を止めろ') : '中央の拠点を確保せよ', 4); toast('左クリックで攻撃、Shift・E・右クリックでアビリティ。Hでヒーロー変更', 5); if (touch.on) toast('左で移動、右で狙って攻撃', 5); }
+    if (e.type === 'go') banner('試合開始', '', 1.4); if (e.type === 'open') banner('拠点解放', '', 1.6);
+    if (e.type === 'captured') banner(mine(e.team) ? '拠点を確保した' : '拠点を奪われた'); if (e.type === 'check') banner('チェックポイント到達', '残り時間 +2:00'); if (e.type === 'overtime') banner('オーバータイム', '最後の攻防');
+    if (e.type === 'roundend') banner(mine(e.team) ? 'ラウンド勝利' : 'ラウンド敗北', g.escort ? '' : `${g.wins[p.team]} 対 ${g.wins[1 - p.team]}`, 4);
+    if (e.type === 'over') { over = 1; setPause(true, true); }
+    if (e.type === 'ult') { const d = el('div', mine(e.h.team) ? '' : 'b', `${e.h.def.name}「${e.h.def.line}」`); $('ultline').append(d); setTimeout(() => d.remove(), 2600); }
+    if (e.type === 'kill') { if (e.src === p) toast(['撃破 ', el('b', '', e.h.name || e.h.def.name)]); if (e.h === p) { txt('deadby', e.fall ? '海に落ちた' : e.src ? `${e.src.name || e.src.def.name}に倒された` : '倒された'); mouse.l = mouse.r = false; } const f = el('div'); const s = (h, i) => el('span', (mine(h.team) ? 'a' : 'b') + (h === p ? ' me' : ''), h.name || HEROES[i].name); if (e.src) f.append(s(e.src, e.src.id)); f.append(el('span', '', e.fall ? '落下' : '撃破'), s(e.h, e.h.id)); $('feed').append(f); while ($('feed').children.length > 5) $('feed').firstChild.remove(); setTimeout(() => f.remove(), 6000); }
+    if (e.type === 'hurt' && e.src === p && e.h !== p) { const h = $('hit'); h.style.left = mouse.x + 'px'; h.style.top = mouse.y + 'px'; h.style.opacity = touch.on ? 0 : 1; hitT = .1; h.style.scale = e.crit ? 1.5 : 1; }
+    if (e.type === 'revive' && e.h === p) toast('復活した');
+  }
+  let hitT = 0, kitOf = '';
+  function hud(dt) {
+    const p = g.player; toastT -= dt; if (toastT < 0 && toastT > -1) { $('toast').textContent = ''; toastT = -2; } bannerT -= dt; if (bannerT < 0 && bannerT > -1) { $('banner').textContent = ''; bannerT = -2; } hitT -= dt; if (hitT < 0) $('hit').style.opacity = 0;
+    txt('hpn', Math.ceil(p.hp + p.over)); txt('hpm', ' / ' + p.max); const tot = Math.max(p.max, p.hp + p.over); $('hpb').style.width = p.hp / tot * 100 + '%'; $('ovb').style.width = p.over / tot * 100 + '%'; $('me').classList.toggle('low', p.hp < p.max * .35);
+    const u = Math.floor(p.ult / p.def.ultCost * 100); $('ult').classList.toggle('ok', u >= 100); txt('ultn', u >= 100 ? 'Q' : u + '%'); $('ultc').style.strokeDasharray = `${u} 100`;
+    for (const k of ['shift', 'e', 'alt']) { const a = abs[k]; let v = p.cd[k] > .15 ? Math.ceil(p.cd[k]) : 0; if (p.id === 'tsubame' && k === 'shift') v = p.charges ? 0 : Math.ceil(3 - (p.chT || 0)); if (p.id === 'gardo' && k === 'alt' && p.barOff > 0) v = Math.ceil(p.barOff); if (a.v !== v) { a.v = v; a.c.hidden = !v; a.c.textContent = v || ''; a.t.dataset.cd = v || ''; }
+      let n = p.def.kit[k][0]; if (p.id === 'tsubame' && k === 'shift') n += ' ×' + p.charges; if (p.id === 'kohaku' && k === 'shift') n = p.song === 'heal' ? '♪ 回復の曲' : '♪ 加速の曲'; if (p.id === 'gardo' && k === 'alt') n += ' ' + Math.round(p.barHp); if (a.n !== n) { a.n = n; a.d.firstChild.textContent = n; a.t.textContent = n; } }
+    if (p.def.ammo) { const s = p.reload ? '…' : String(Math.ceil(p.ammo)); if (abs.am !== s) { abs.am = s; abs.ammo.replaceChildren(s, el('small', '', '/' + p.def.ammo)); } }
+    $('dead').hidden = !p.dead || over; if (p.dead) txt('deadt', `復活まで ${Math.max(1, Math.ceil(p.respawn))}`);
+    const sg = g.heroes.map(h => h.id).join(); if (kitOf !== p.id) kitHud(); if (sg !== sig || !teamEls.length) { sig = sg; teamEls = g.heroes.map(h => { const d = el('div'), c = el('canvas'), i = el('i'); d.append(c, i); d.title = h.def.name; return { d, c, i, h }; }); for (const [b, T] of [['us', p.team], ['them', 1 - p.team]]) $(b).replaceChildren(...teamEls.filter(x => x.h.team === T).map(x => x.d)); teamEls.forEach(x => portrait(x.c, x.h.id, x.h.team === p.team ? 0 : 1, 1.05)); }
+    for (const x of teamEls) { const h = x.h, ally = h.team === p.team, s = (h.dead ? 'x' : '') + (ally && h.ult >= h.def.ultCost ? ' u' : ''); if (x.s !== s) x.d.className = x.s = s; x.i.style.width = ally && !h.dead ? h.hp / h.max * 100 + '%' : 0; }
+    objHud(p);
+  }
+  function objHud(p) {
+    const T = p.team; let h; const wait = g.phase === 'setup' ? `開始まで ${Math.ceil(g.phaseT)}` : '';
+    if (g.escort) { const c = g.cart, atk = T === g.atkTeam, s = Math.ceil(g.time), st = g.overtime ? 'オーバータイム' : c.state === 'contested' ? '争奪中' : c.state === 'push' ? '荷車 前進中' : c.back ? '荷車 後退中' : '荷車 停止中'; h = `<div class="tm">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</div><div class="trk ${atk ? '' : 'r'}"><i style="width:calc(${(c.s / g.world.len * 100).toFixed(1)}% - 6px)"></i><u></u></div><span class="st ${g.overtime || c.state === 'contested' ? 'hot' : ''}">${wait || st}</span>`; }
+    else { const o = g.point, a = Math.floor(o.pct[T]), b = Math.floor(o.pct[1 - T]), st = g.overtime ? 'オーバータイム' : !o.open ? '拠点はまもなく解放' : o.contested ? '争奪中' : o.cap > 0 ? (o.capTeam === T ? `確保中 ${Math.floor(o.cap * 100)}%` : `奪われつつある ${Math.floor(o.cap * 100)}%`) : o.owner < 0 ? '拠点を確保せよ' : o.owner === T ? '味方が確保' : '敵が確保'; h = `<div class="ctl"><div class="pct ${o.owner === T ? 'own' : ''}"><i style="width:${a}%"></i><b>${a}%</b></div><div class="pt" style="background:${o.owner < 0 ? '#fff' : o.owner === T ? '#8fd0ff' : '#ffb0a6'}"><span>${g.wins[T]}-${g.wins[1 - T]}</span></div><div class="pct r ${o.owner === 1 - T ? 'own' : ''}"><i style="width:${b}%"></i><b>${b}%</b></div></div><span class="st ${g.overtime || o.contested ? 'hot' : ''}">${wait || st}</span>`; }
+    if (hudCache.obj !== h) { hudCache.obj = h; $('obj').innerHTML = h; }
+  }
+
+  // ---- メインループ ----
+  const STEP = 1 / 60; let inN = false, lastH = 0, lastF = 0, hostLast = 0;
+  function hostRun(now) { // 部屋主: 計算して全員に配る。タブが裏でも止めない
+    acc = Math.min(acc + Math.min(1, (now - hostLast) / 1000), 1); hostLast = now;
+    while (acc >= STEP) { acc -= STEP; playerInput(); for (const L of room.links.values()) if (L.in) { const h = g.heroes.find(q => q.pid === L.pid); if (h) L.pad.apply(h); } const k = g.events.length; g.step(STEP); out.push(...g.events.slice(k)); snapT += STEP; if (snapT >= 1 / SNAP_HZ) { snapT -= 1 / SNAP_HZ; if (out.length) { room.all({ k: 'ev', t: g.t, e: encodeEvents(out) }); out = []; } room.all(encodeSnap(g, snapN++), true); } }
+  }
+  try { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),33)'], { type: 'text/javascript' }))); w.onmessage = () => { if (document.hidden && hosting && room) { hostRun(performance.now()); if (g.events.length > 200) g.events.splice(0, 150); } }; } catch { /* 裏では遅くなるだけ */ }
+  function frame(now) {
+    const dt = Math.min(.1, (now - last) / 1000); last = now; const me = playing ? g.player : null;
+    const mirror = playing && g instanceof Mirror, flush = () => { const list = g.events; g.events = []; for (const e of list) { R.event(g, e, me); if (playing) { Sound.event(e, me); onEvent(e); } } };
+    if (mirror) { acc = Math.min(acc + dt, .25); let m = null; while (acc >= STEP) { acc -= STEP; playerInput(); m = g.tick(STEP); } if (m && (inN = !inN || m.h !== lastH || m.f !== lastF)) { lastH = m.h; lastF = m.f; room.to(room.st, m); } g.view(now / 1000, dt); flush(); }
+    else if (hosting) { hostRun(now); flush(); } else if (!paused && !document.hidden) {
+      acc += dt; while (acc >= STEP) { acc -= STEP; if (playing) playerInput(); g.step(STEP); flush(); }
+      if (!playing && g.phase === 'over') g = new Game({ attract: true });
+    }
+    if (room && playing) { const s = room.isHost ? '部屋主' : room.rtt !== undefined ? `通信 ${room.rtt}ms` : ''; if (hudCache.lag !== s) { hudCache.lag = s; $('lag').textContent = s; } }
+    const still = paused && !room, off = mirror ? [g.ex, g.ey] : null; if (off) { me.x += off[0]; me.y += off[1]; }
+    R.offX = playing || innerWidth < 860 ? 0 : 250; R.zoom = playing ? 1 : .95; R.draw(g, me, still ? 0 : dt, touch.on ? null : [mouse.x, mouse.y]); if (off) { me.x -= off[0]; me.y -= off[1]; } if (playing) hud(still ? 0 : dt);
+    requestAnimationFrame(frame);
+  }
+  addEventListener('resize', () => R.resize()); requestAnimationFrame(frame);
+  window.TW = { get g() { return g; }, get room() { return room; }, R, start, set }; // 動作確認用
+}

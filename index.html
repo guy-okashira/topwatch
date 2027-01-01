@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>トップウォッチ</title>
+<meta name="claude:search" content="トップウォッチは、真上から見下ろす2Dの5対5ヒーローシューター。オーバーウォッチ風のブラウザゲームで、7人のヒーローから1人を選び、AIの味方と組んで拠点の確保や荷車のエスコートで敵チームと戦う。公開サイトでは合言葉で部屋に集まり、友達と協力や対戦ができる。日差しの強い港町の石畳と瓦屋根、斜めにカットされたHUD。Top-down hero shooter, Overwatch-like, single player with bots.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+1p:wght@500;800;900&family=Saira+Condensed:ital,wght@0,700;1,800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="ゲーム画面"></canvas>
+
+<div id="hud" hidden>
+  <div id="top"><div class="team" id="us"></div><div id="obj"></div><div class="team" id="them"></div></div>
+  <div id="feed"></div>
+  <div id="lag"></div>
+  <div id="banner"></div>
+  <div id="ultline"></div>
+  <div id="toast"></div>
+  <div id="hit"></div>
+  <div id="me">
+    <canvas id="mug"></canvas>
+    <div class="hp"><div class="num"><b id="hpn"></b><span id="hpm"></span></div><div class="bar"><i id="hpb"></i><i id="ovb"></i></div></div>
+  </div>
+  <div id="ult"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="43"/><circle id="ultc" cx="50" cy="50" r="43" pathLength="100"/></svg><b id="ultn"></b></div>
+  <div id="kit"></div>
+  <div id="dead" hidden><p id="deadby"></p><p class="big" id="deadt"></p><button id="deadswap">ヒーローを変える</button></div>
+  <button id="menuBtn" aria-label="一時停止"><i></i><i></i></button>
+  <div id="sticks"><div id="ls" class="stick"><i></i></div><div id="rs" class="stick"><i></i></div><div id="tb"></div></div>
+</div>
+
+<div id="board" hidden></div>
+
+<main id="menu">
+  <div class="slab"></div>
+  <section class="left">
+    <h1>トップウォッチ</h1>
+    <div class="who"><canvas id="big"></canvas><div><p id="role"></p><h2 id="hname"></h2><p id="tag"></p></div></div>
+    <dl id="abils"></dl>
+  </section>
+  <section class="opts">
+    <div class="seg" id="modes" role="radiogroup" aria-label="モード"></div>
+    <p id="mdesc"></p>
+    <div class="seg" id="diffs" role="radiogroup" aria-label="敵の強さ"></div>
+    <div id="room" hidden>
+      <div id="entry">
+        <h2>友達と遊ぶ</h2>
+        <label for="pname">名前<input id="pname" maxlength="12" autocomplete="nickname"></label>
+        <button id="mk">部屋を作る</button>
+        <form id="joinf"><label for="code">合言葉<input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button id="jn">参加する</button></form>
+      </div>
+      <div id="lobby" hidden>
+        <p class="codeline">合言葉 <b id="rcode"></b></p>
+        <div class="row"><button id="copy">招待URLをコピー</button><button id="flip">チームを移る</button><button id="leave">部屋を出る</button></div>
+        <div id="teams"></div>
+      </div>
+      <p id="rmsg" role="status"></p>
+    </div>
+  </section>
+  <section class="bottom"><div id="roster"></div><div class="go"><button id="coop">友達と遊ぶ</button><button id="start">出撃</button></div></section>
+</main>
+
+<div id="pause" hidden><div class="card">
+  <h2 id="ptitle">一時停止</h2>
+  <div id="pbody"></div>
+  <label for="vol">音量 <input id="vol" type="range" min="0" max="1" step=".05"></label>
+  <div class="row"><button id="resume">再開</button><button id="full">全画面</button><button id="quit">メニューへ戻る</button></div>
+</div></div>
+
+<div id="swap" hidden><div class="card"><h2>ヒーロー変更</h2><p>同じロールの中で変更できます。アルティメットのゲージは0に戻ります。</p><div id="swaps"></div><button id="swapx">閉じる</button></div></div>
+
+<script src="js/data.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/render.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/vendor/peerjs.min.js"></script>
+<script src="js/net.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
