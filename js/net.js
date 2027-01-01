@@ -1,6 +1,6 @@
 // オンライン対戦の通信。部屋主の端末がゲームを計算し、参加者は操作を送って結果を受け取る。
 // 画面には触らない。encodeSnap と Mirror は Node だけでも動く。
-const NET_VER = 2, SNAP_HZ = 20, VIEW_DELAY = .11, BTN = ['alt', 'shift', 'e', 'q', 'reload'];
+const NET_VER = 3, SNAP_HZ = 20, VIEW_DELAY = .11, BTN = ['alt', 'shift', 'e', 'q', 'reload'];
 const WORLD_IDS = Object.keys(MAPS), PHASES = ['setup', 'play', 'end', 'over'], PROJ = ['arrow', 'water', 'note', 'rocket', 'bomb', 'fire', 'meteor'], CART = ['idle', 'push', 'contested'];
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
 
@@ -48,6 +48,7 @@ class Mirror extends Game {
     const p = this.player, r = s.H.find(a => a[0] === p.uid); if (!r) return;
     const busy = r[7] & (1 | 4 | 16384), ack = r[29], px = p.x, py = p.y; this.pend = this.pend.filter(q => q[0] > ack);
     p.x = r[2]; p.y = r[3]; p.vx = r[4]; p.vy = r[5]; p.kx = r[23]; p.ky = r[24]; this.busy = !!busy; p.sp = r[22]; p.dead = !!(r[7] & 1);
+    for (const a of s.H) { const e = this.by.get(a[0]); if (e && e !== p) { e.bx = a[2]; e.by = a[3]; } } // 当たり判定は届いた中で最新の位置を使う
     if (!busy) for (const [, I, dt] of this.pend) this.walk(p, I, p.sp, dt);
     const dx = px - p.x, dy = py - p.y; if (this.fresh || hyp(dx + this.ex, dy + this.ey) > 130 || p.dead) { this.ex = this.ey = 0; this.fresh = false; } else { this.ex += dx; this.ey += dy; }
   }

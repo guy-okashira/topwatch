@@ -398,6 +398,11 @@ class Game {
     const foe = this.spawnOf(1 - h.team);
     for (let i = 0; i < n; i++) {
       h.x += dx / n; h.y += dy / n;
+      if (!h.act || h.act.type !== 'charge') for (const e of this.heroes) { // 敵の体はすり抜けられない(味方とは重なれる)
+        if (e.team === h.team || e.dead || (e.act && (e.act.type === 'leap' || e.act.grab === h))) continue;
+        const ex = e.bx ?? e.x, ey = e.by ?? e.y, ox = h.x - ex, oy = h.y - ey, d = hyp(ox, oy), m = h.r + e.r; if (d >= m) continue;
+        const a = d > .01 ? Math.atan2(oy, ox) : h.uid, p = Math.min(m - d, 9); h.x += Math.cos(a) * p - Math.sin(a) * .4; h.y += Math.sin(a) * p + Math.cos(a) * .4; // 深く重なったときは少しずつ離す
+      }
       for (const q of this.world.walls) { if (q.k === 'w' && (overWater || inRect(h.x, h.y, q, -2))) { if (overWater) continue; } if (this.push(h, q, q.k === 'w' ? 4 : h.r)) bump = true; }
       if (this.push(h, foe, h.r)) bump = true;
       if (this.cart) { const d = dist(h, this.cart), m = 42 + h.r; if (d < m) { const a = d ? Math.atan2(h.y - this.cart.y, h.x - this.cart.x) : 0; h.x = this.cart.x + Math.cos(a) * m; h.y = this.cart.y + Math.sin(a) * m; h.x += -Math.sin(a) * .5; h.y += Math.cos(a) * .5; } }

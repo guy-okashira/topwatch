@@ -46,6 +46,7 @@ class Renderer {
 
   event(g, e, me) { // シミュレーションの出来事を見た目に変える
     const mt = me ? me.team : 0, TEAM = mt ? [TC[1], TC[0]] : TC, TEAM_SOFT = mt ? [TS[1], TS[0]] : TS;
+    if (e.h && ['swing', 'blink', 'ult', 'spawn', 'kill'].includes(e.type) && !this.seen(g, e.h, me)) return; // 見えない相手の位置を演出でも明かさない
     const P = (n, x, y, o) => { for (let i = 0; i < n; i++) { const a = o.a !== undefined ? o.a + rnd(-o.w, o.w) : rnd(TAU), v = rnd(.3, 1) * o.v; this.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0, T: o.T * rnd(.6, 1.2), s: o.s * rnd(.5, 1.2), f: Array.isArray(o.f) ? pick(o.f) : o.f, g: o.grow || 0 }); } };
     const F = (o, T) => this.fx.push({ t: 0, T, ...o });
     switch (e.type) {
@@ -70,7 +71,11 @@ class Renderer {
       case 'pack': P(10, e.x, e.y, { v: 130, T: .5, s: 6, f: ['#4bd07a', '#fff'] }); break;
     }
   }
-  seen(g, h, me) { if (!me || h.team === me.team) return true; return h.vis; }
+  seen(g, h, me) { return !me || h === me || h.vis; }
+  inSight(g, me, h) { // 自分の目から体の一部でも見えるか
+    const d = dist(h, me); if (d > 1150) return false; if (d < 1) return true; const k = h.r * .75 / d, px = -(h.y - me.y) * k, py = (h.x - me.x) * k;
+    return [0, 1, -1].some(s => g.world.sight(me.x, me.y, h.x + px * s, h.y + py * s));
+  }
 
   draw(g, me, dt, aim) {
     const c = this.c, { W, H, cam } = this; if (this.world !== g.world) this.build(g);
@@ -81,8 +86,9 @@ class Renderer {
     cam.s = this.base * (this.zoom || 1); if (!me && this.offX) tx -= this.offX / cam.s;
     if (hyp(tx - cam.x, ty - cam.y) > 1100) { cam.x = tx; cam.y = ty; } const f = 1 - Math.exp(-(me ? 11 : 2.2) * dt); cam.x += (tx - cam.x) * f; cam.y += (ty - cam.y) * f;
     this.shake *= Math.exp(-9 * dt); const sh = this.calm ? 0 : this.shake, sx = rnd(-sh, sh), sy = rnd(-sh, sh);
-    // 視界: 自分か味方に見えている敵だけを描く
-    for (const h of g.heroes) { if (!me || h.team === me.team) { h.vis = true; continue; } const v = h.reveal > 0 || g.heroes.some(a => a.team === me.team && !a.dead && dist(a, h) < 1000 && g.world.sight(a.x, a.y, h.x, h.y)); if (v) h.visT = .25; else h.visT = (h.visT || 0) - dt; h.vis = h.visT > 0; }
+    // 視界: 自分に見えているキャラクターだけを描く。見えない味方は影絵にする。鈴の音で見破った敵は例外。spot=自分か味方に見えている敵(ミニマップ用)
+    this.dt = dt;
+    for (const h of g.heroes) { if (!me || h === me) { h.vis = true; continue; } const v = (h.team !== me.team && h.reveal > 0) || this.inSight(g, me, h); if (v) h.visT = .1; else h.visT = (h.visT || 0) - dt; h.vis = h.visT > 0; h.spot = h.team !== me.team && (h.vis || g.heroes.some(a => a.team === me.team && a !== me && !a.dead && this.inSight(g, a, h))); }
 
     const S = cam.s * this.d; c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = '#1d95a8'; c.fillRect(0, 0, this.cv.width, this.cv.height);
@@ -113,15 +119,16 @@ class Renderer {
     for (const p of g.proj) this.shot(c, p, tc(p.team), t);
     for (const b of g.bombs) { const bl = Math.sin(t * 34) > 0; c.fillStyle = bl ? '#fff' : '#ff5a2e'; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.arc(b.x, b.y, 10, 0, 7); c.fill(); c.stroke(); c.globalAlpha = .5; c.strokeStyle = '#ff5a2e'; c.lineWidth = 3; c.beginPath(); c.arc(b.x, b.y, 125, 0, 7); c.stroke(); c.globalAlpha = 1; }
     this.effects(c, g, dt);
-    for (const z of g.zones) if (z.k === 'dome') { const gr = c.createRadialGradient(z.x - 40, z.y - 50, 10, z.x, z.y, z.r); gr.addColorStop(0, 'rgba(255,255,255,.3)'); gr.addColorStop(1, tc(z.team) + '55'); c.fillStyle = gr; c.beginPath(); c.arc(z.x, z.y, z.r, 0, 7); c.fill(); c.strokeStyle = tc(z.team); c.lineWidth = 3 + 4 * z.hp / z.max; c.stroke(); }
+    for (const z of g.zones) if (z.k === 'dome') { const gr = c.createRadialGradient(z.x - 40, z.y - 50, 10, z.x, z.y, z.r); gr.addColorStop(0, 'rgba(255,255,255,.3)'); gr.addColorStop(1, tc(z.team) + '55'); c.fillStyle = gr; c.beginPath(); c.arc(z.x, z.y, z.r, 0, 7); c.fill(); c.lineCap = 'butt'; c.strokeStyle = INK; c.lineWidth = 13; c.stroke(); c.strokeStyle = 'rgba(255,255,255,.22)'; c.lineWidth = 8; c.stroke(); const k = clamp(z.hp / z.max, 0, 1); c.strokeStyle = this.gauge(k, tc(z.team)); c.beginPath(); c.arc(z.x, z.y, z.r, -Math.PI / 2, -Math.PI / 2 + TAU * k); c.stroke(); }
     this.walls(c, g.world, x0, y0, x1, y1);
+    for (const h of g.heroes) if (me && h.team === me.team && !h.dead && !h.vis) this.silhouette(c, h);
     for (const h of vis) this.bars(c, h, me, tc(h.team));
     for (const n of this.nums) { n.t += dt; const u = n.t / .8; if (u > 1) continue; c.globalAlpha = 1 - u * u; c.font = `italic 800 ${(n.crit ? 30 : 23) * (1 + Math.max(0, .12 - n.t) * 4)}px "Saira Condensed",sans-serif`; c.textAlign = 'center'; c.lineWidth = 5; c.strokeStyle = INK; c.lineJoin = 'round'; const y = n.y - u * 34; c.strokeText(Math.round(n.v), n.x, y); c.fillStyle = n.crit ? '#ffcf2e' : '#fff'; c.fillText(Math.round(n.v), n.x, y); } c.globalAlpha = 1; this.nums = this.nums.filter(n => n.t < .8);
     c.setTransform(this.d, 0, 0, this.d, 0, 0);
     if (me) this.pointers(c, g, me, tc);
   }
   shade(c, g, me, x0, y0, x1, y1) { // 自分から見えない所を暗くする
-    if (!me || me.dead) return; const px = me.x, py = me.y, far = 3000; c.beginPath();
+    if (!me) return; const px = me.x, py = me.y, far = 3000; c.beginPath();
     for (const q of g.world.high) {
       if (q.x > x1 + 300 || q.x + q.w < x0 - 300 || q.y > y1 + 300 || q.y + q.h < y0 - 300) continue;
       const P = [[q.x, q.y], [q.x + q.w, q.y], [q.x + q.w, q.y + q.h], [q.x, q.y + q.h]];
@@ -166,8 +173,39 @@ class Renderer {
     if (h.flash > 0) { c.globalAlpha = h.flash * 4; c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, 19, 0, 7); c.fill(); } c.restore();
     if (stun) for (let i = 0; i < 3; i++) { const a = t * 5 + i * TAU / 3; c.fillStyle = '#ffcf2e'; c.strokeStyle = INK; c.lineWidth = 1.5; c.beginPath(); for (let k = 0; k < 10; k++) { const R = k % 2 ? 3 : 7, b = k / 10 * TAU; c.lineTo(h.x + Math.cos(a) * 26 + Math.cos(b) * R, h.y + Math.sin(a) * 15 - 8 + Math.sin(b) * R); } c.closePath(); c.fill(); c.stroke(); }
     if (h.over > 1) { c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 3; c.beginPath(); c.arc(h.x, h.y, h.r + 12, 0, 7); c.stroke(); c.fillStyle = 'rgba(190,232,255,.25)'; c.fill(); }
-    if (h.barrier) { const q = g.barSeg(h), k = h.barHp / 1100; c.save(); c.lineCap = 'butt'; for (const [w, f] of [[16, col + '66'], [7, k > .35 ? '#d9f1ff' : '#ffcf9a']]) { c.strokeStyle = f; c.lineWidth = w; c.beginPath(); c.moveTo(q.x1, q.y1); const a = h.aim; c.quadraticCurveTo((q.x1 + q.x2) / 2 + Math.cos(a) * 22, (q.y1 + q.y2) / 2 + Math.sin(a) * 22, q.x2, q.y2); c.stroke(); } c.restore(); }
+    if (h.barrier) this.shield(c, g, h, col); else h.barLag = h.barHp / 1100;
     if (h.act && h.act.type === 'revive') { const a = h.act; c.strokeStyle = '#ffe27a'; c.lineWidth = 7; c.beginPath(); c.arc(a.who.x, a.who.y, 34, -1.57, -1.57 + TAU * (1 - a.t / a.T)); c.stroke(); }
+  }
+  silhouette(c, h) { // 建物の向こうの味方。形だけを1色で描く
+    const n = 160, o = this.sil || (this.sil = document.createElement('canvas')); if (o.width !== n) o.width = o.height = n; const q = o.getContext('2d'), s = h.r / 20 * 2;
+    q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'source-over'; q.clearRect(0, 0, n, n); q.translate(n / 2, n / 2); q.scale(s, s); q.rotate(h.aim); drawHero(q, h.id, { move: h.moveT, walk: clamp(hyp(h.vx, h.vy) / 150, 0, 1) });
+    q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = '#bfe3ff'; q.fillRect(0, 0, n, n); c.globalAlpha = .9; for (const [x, y] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) c.drawImage(o, h.x - n / 4 + x, h.y - n / 4 + y, n / 2, n / 2);
+    q.fillStyle = TC[0]; q.fillRect(0, 0, n, n); c.drawImage(o, h.x - n / 4, h.y - n / 4, n / 2, n / 2); c.globalAlpha = 1;
+  }
+  gauge(k, col) { return k > .5 ? col : k > .25 ? '#ffb01f' : '#ff3b30'; }
+  shield(c, g, h, col) { // 盾。中のゲージが残りHPで、空になると壊れる
+    const q = g.barSeg(h), k = clamp(h.barHp / 1100, 0, 1), a = h.aim, mx = (q.x1 + q.x2) / 2 + Math.cos(a) * 26, my = (q.y1 + q.y2) / 2 + Math.sin(a) * 26;
+    const at = t => [(1 - t) ** 2 * q.x1 + 2 * t * (1 - t) * mx + t * t * q.x2, (1 - t) ** 2 * q.y1 + 2 * t * (1 - t) * my + t * t * q.y2];
+    const arc = (t0, t1, w, f) => { if (t1 - t0 < .002) return; c.beginPath(); for (let i = 0; i <= 16; i++) c.lineTo(...at(lerp(t0, t1, i / 16))); c.lineWidth = w; c.strokeStyle = f; c.stroke(); };
+    h.barLag = Math.max(k, (h.barLag ?? k) - (this.dt || 0) * .35);
+    c.save(); c.lineJoin = 'round'; c.lineCap = 'round'; arc(0, 1, 25, col); arc(0, 1, 20, INK); c.lineCap = 'butt'; arc(0, 1, 14, '#45606a'); arc(k, h.barLag, 14, '#fff'); arc(0, k, 14, this.gauge(k, '#7fd6ff'));
+    c.strokeStyle = INK; c.lineWidth = 2; for (let i = 1; i < 10; i++) { const [x, y] = at(i / 10), [x2, y2] = at(i / 10 + .01), l = hyp(x2 - x, y2 - y), nx = -(y2 - y) / l * 7, ny = (x2 - x) / l * 7; c.beginPath(); c.moveTo(x - nx, y - ny); c.lineTo(x + nx, y + ny); c.stroke(); }
+    c.restore();
+  }
+  minimap(cv, g, me) { // 左上の地図。味方は常に、敵は自分か味方に見えているときだけ出す
+    const w = g.world, W = cv.clientWidth; if (!W) return; const H = Math.round(W * w.h / w.w), d = this.d, s = W / w.w; if (cv.width !== Math.round(W * d) || cv.height !== Math.round(H * d)) { cv.width = Math.round(W * d); cv.height = Math.round(H * d); this.mapBg = null; } const c = cv.getContext('2d');
+    if (!this.mapBg || this.mapOf !== w) {
+      this.mapOf = w; const b = this.mapBg = document.createElement('canvas'); b.width = cv.width; b.height = cv.height; const q = b.getContext('2d'); q.scale(s * d, s * d); q.fillStyle = '#e8c48c'; q.fillRect(0, 0, w.w, w.h);
+      if (w.map.path) { q.beginPath(); w.map.path.forEach((p, i) => i ? q.lineTo(...p) : q.moveTo(...p)); q.lineJoin = q.lineCap = 'round'; q.lineWidth = 120; q.strokeStyle = '#fbeed2'; q.stroke(); q.lineWidth = 16; q.strokeStyle = '#a8743f'; q.stroke(); const e = w.at(w.len); q.fillStyle = '#a8743f'; q.beginPath(); q.arc(e.x, e.y, 62, 0, 7); q.fill(); }
+      q.fillStyle = '#1d95a8'; for (const k of w.water) q.fillRect(k.x, k.y, k.w, k.h); q.fillStyle = '#8f4a35'; for (const k of w.high) q.fillRect(k.x, k.y, k.w, k.h); q.fillStyle = '#b98a55'; for (const k of w.solid) if (k.k === 'l') q.fillRect(k.x, k.y, k.w, k.h);
+    }
+    c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.mapBg, 0, 0); c.setTransform(d, 0, 0, d, 0, 0); const col = T => TC[T === me.team ? 0 : 1], dot = (x, y, r, f, l = 1.5) => { c.beginPath(); c.arc(x * s, y * s, r, 0, 7); c.fillStyle = f; c.fill(); c.lineWidth = l; c.strokeStyle = '#fff'; c.stroke(); };
+    for (const T of [0, 1]) { const q = g.spawnOf(T); c.globalAlpha = .55; c.fillStyle = col(T); c.fillRect(q.x * s, q.y * s, q.w * s, q.h * s); } c.globalAlpha = 1;
+    if (g.point) { const p = g.point; c.beginPath(); c.arc(p.x * s, p.y * s, p.r * s, 0, 7); c.fillStyle = p.owner < 0 ? '#ffffffb0' : col(p.owner) + '90'; c.fill(); c.lineWidth = 2; c.strokeStyle = p.contested ? '#ffb01f' : '#fff'; c.stroke(); }
+    for (const p of w.packs) if (p.t <= 0) { c.fillStyle = '#1f9d55'; const r = p.big ? 3 : 2; c.fillRect(p.x * s - r, p.y * s - r, r * 2, r * 2); }
+    if (g.cart) { const p = g.cart; c.fillStyle = '#ffb01f'; c.strokeStyle = INK; c.lineWidth = 1.5; c.beginPath(); c.rect(p.x * s - 5, p.y * s - 5, 10, 10); c.fill(); c.stroke(); }
+    for (const h of g.heroes) { if (h === me) continue; const ally = h.team === me.team; if (h.dead) { if (ally) { c.strokeStyle = '#33464f'; c.lineWidth = 2; const x = h.x * s, y = h.y * s; c.beginPath(); c.moveTo(x - 3, y - 3); c.lineTo(x + 3, y + 3); c.moveTo(x + 3, y - 3); c.lineTo(x - 3, y + 3); c.stroke(); } } else if (ally || h.spot) dot(h.x, h.y, 4, col(h.team)); }
+    c.save(); c.translate(me.x * s, me.y * s); c.rotate(me.aim); c.beginPath(); c.moveTo(9, 0); c.lineTo(-5, -6); c.lineTo(-2, 0); c.lineTo(-5, 6); c.closePath(); c.fillStyle = me.dead ? '#8a989c' : '#fff'; c.strokeStyle = INK; c.lineWidth = 2; c.stroke(); c.fill(); c.restore();
   }
   bars(c, h, me, col) {
     const ally = !me || h.team === me.team, w = h.def.role === 'tank' ? 76 : 56, x = h.x - w / 2, y = h.y - h.r - 27, tot = Math.max(h.max, h.hp + h.over); if (h === me) return;

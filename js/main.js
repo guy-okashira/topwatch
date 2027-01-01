@@ -165,7 +165,7 @@
     $('dead').hidden = !p.dead || over; if (p.dead) txt('deadt', `復活まで ${Math.max(1, Math.ceil(p.respawn))}`);
     const sg = g.heroes.map(h => h.id).join(); if (kitOf !== p.id) kitHud(); if (sg !== sig || !teamEls.length) { sig = sg; teamEls = g.heroes.map(h => { const d = el('div'), c = el('canvas'), i = el('i'); d.append(c, i); d.title = h.def.name; return { d, c, i, h }; }); for (const [b, T] of [['us', p.team], ['them', 1 - p.team]]) $(b).replaceChildren(...teamEls.filter(x => x.h.team === T).map(x => x.d)); teamEls.forEach(x => portrait(x.c, x.h.id, x.h.team === p.team ? 0 : 1, 1.05)); }
     for (const x of teamEls) { const h = x.h, ally = h.team === p.team, s = (h.dead ? 'x' : '') + (ally && h.ult >= h.def.ultCost ? ' u' : ''); if (x.s !== s) x.d.className = x.s = s; x.i.style.width = ally && !h.dead ? h.hp / h.max * 100 + '%' : 0; }
-    objHud(p);
+    $('map').classList.toggle('wide', g.escort); R.minimap($('map'), g, p); objHud(p);
   }
   function objHud(p) {
     const T = p.team; let h; const wait = g.phase === 'setup' ? `開始まで ${Math.ceil(g.phaseT)}` : '';
