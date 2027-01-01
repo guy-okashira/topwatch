@@ -133,6 +133,7 @@ class Renderer {
     this.walls(c, g.world, x0, y0, x1, y1);
     for (const h of g.heroes) if (me && h.team === me.team && !h.dead && !h.vis) this.silhouette(c, h);
     for (const h of vis) this.bars(c, h, me, tc(h.team));
+    if (me && !me.dead && me.reload > 0) this.reloadBar(c, me);
     for (const n of this.nums) { n.t += dt; const u = n.t / .8; if (u > 1) continue; c.globalAlpha = 1 - u * u; c.font = `italic 800 ${(n.crit ? 30 : 23) * (1 + Math.max(0, .12 - n.t) * 4)}px "Saira Condensed",sans-serif`; c.textAlign = 'center'; c.lineWidth = 5; c.strokeStyle = INK; c.lineJoin = 'round'; const y = n.y - u * 34; c.strokeText(Math.round(n.v), n.x, y); c.fillStyle = n.crit ? '#ffcf2e' : '#fff'; c.fillText(Math.round(n.v), n.x, y); } c.globalAlpha = 1; this.nums = this.nums.filter(n => n.t < .8);
     c.setTransform(this.d, 0, 0, this.d, 0, 0);
     if (me) { this.locks(c, g, me, aim); this.pointers(c, g, me, tc); }
@@ -252,6 +253,11 @@ class Renderer {
     if (g.cart) { const p = g.cart; c.fillStyle = '#ffb01f'; c.strokeStyle = INK; c.lineWidth = 1.5; c.beginPath(); c.rect(p.x * s - 5, p.y * s - 5, 10, 10); c.fill(); c.stroke(); }
     for (const h of g.heroes) { if (h === me) continue; const ally = h.team === me.team; if (h.dead) { if (ally) { c.strokeStyle = '#33464f'; c.lineWidth = 2; const x = h.x * s, y = h.y * s; c.beginPath(); c.moveTo(x - 3, y - 3); c.lineTo(x + 3, y + 3); c.moveTo(x + 3, y - 3); c.lineTo(x - 3, y + 3); c.stroke(); } } else if (ally || h.spot) dot(h.x, h.y, 4, col(h.team)); }
     c.save(); c.translate(me.x * s, me.y * s); c.rotate(me.aim); c.beginPath(); c.moveTo(9, 0); c.lineTo(-5, -6); c.lineTo(-2, 0); c.lineTo(-5, 6); c.closePath(); c.fillStyle = me.dead ? '#8a989c' : '#fff'; c.strokeStyle = INK; c.lineWidth = 2; c.stroke(); c.fill(); c.restore();
+  }
+  reloadBar(c, h) { // リロード中のゲージ。自分の頭上にだけ出す
+    const w = 74, x = h.x - w / 2, y = h.y - h.r - 30, k = clamp(1 - h.reload / (h.def.reload || 1), 0, 1);
+    c.fillStyle = INK; c.beginPath(); c.roundRect(x - 3, y - 3, w + 6, 15, 5); c.fill(); c.fillStyle = '#45606a'; c.fillRect(x, y, w, 9); c.fillStyle = '#ffb01f'; c.fillRect(x, y, w * k, 9); c.fillStyle = '#fff'; c.fillRect(x + w * k - 1.5, y - 1, 3, 11);
+    c.font = '800 14px "M PLUS 1p",sans-serif'; c.textAlign = 'center'; c.lineWidth = 4; c.lineJoin = 'round'; c.strokeStyle = INK; c.strokeText('リロード中', h.x, y - 8); c.fillStyle = '#ffe9a0'; c.fillText('リロード中', h.x, y - 8);
   }
   bars(c, h, me, col) {
     const ally = !me || h.team === me.team, w = h.def.role === 'tank' ? 76 : 56, x = h.x - w / 2, y = h.y - h.r - 27, tot = Math.max(h.max, h.hp + h.over); if (h === me) return;
