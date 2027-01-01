@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
 <title>トップウォッチ</title>
-<meta name="claude:search" content="トップウォッチは、真上から見下ろす2Dの5対5ヒーローシューター。オーバーウォッチ風のブラウザゲームで、7人のヒーローから1人を選び、AIの味方と組んで拠点の確保や荷車のエスコートで敵チームと戦う。公開サイトでは合言葉で部屋に集まり、友達と協力や対戦ができる。日差しの強い港町の石畳と瓦屋根、斜めにカットされたHUD。Top-down hero shooter, Overwatch-like, single player with bots.">
+<meta name="claude:search" content="トップウォッチは、真上から見下ろす2Dの5対5ヒーローシューター。オーバーウォッチ風のブラウザゲームで、7人のヒーローから1人を選び、AIの味方と組んで拠点の確保や荷車のエスコートで敵チームと戦う。公開サイトでは招待コードで部屋に集まり、友達と協力や対戦ができる。日差しの強い港町の石畳と瓦屋根、斜めにカットされたHUD。Top-down hero shooter, Overwatch-like, single player with bots.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src https://0.peerjs.com wss://0.peerjs.com; worker-src blob:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+1p:wght@500;800;900&family=Saira+Condensed:ital,wght@0,700;1,800&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -31,6 +32,8 @@
   <div id="sticks"><div id="ls" class="stick"><i></i></div><div id="rs" class="stick"><i></i></div><div id="tb"></div></div>
 </div>
 
+<div id="asks" aria-live="polite"></div>
+
 <div id="board" hidden></div>
 
 <main id="menu">
@@ -47,16 +50,17 @@
     <div id="room" hidden>
       <div id="entry">
         <h2>友達と遊ぶ</h2>
-        <label for="pname">名前<input id="pname" maxlength="12" autocomplete="nickname"></label>
+        <label for="pname">名前<input id="pname" maxlength="12" autocomplete="off" placeholder="ニックネーム"></label>
         <button id="mk">部屋を作る</button>
-        <form id="joinf"><label for="code">合言葉<input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button id="jn">参加する</button></form>
+        <form id="joinf"><label for="code">招待コード<input id="code" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button id="jn">参加する</button></form>
       </div>
       <div id="lobby" hidden>
-        <p class="codeline">合言葉 <b id="rcode"></b></p>
-        <div class="row"><button id="copy">招待URLをコピー</button><button id="flip">チームを移る</button><button id="leave">部屋を出る</button></div>
+        <p class="codeline">招待コード <b id="rcode"></b></p>
+        <div class="row"><button id="copy">招待URLをコピー</button><button id="flip">チームを移る</button><button id="leave">部屋を出る</button><span id="lockbox"></span><label id="capl" for="cap">上限<select id="cap"></select></label></div>
         <div id="teams"></div>
       </div>
       <p id="rmsg" role="status"></p>
+      <p class="about"><a href="privacy.html" target="_blank" rel="noopener">通信先と送る内容</a></p>
     </div>
   </section>
   <section class="bottom"><div id="roster"></div><div class="go"><button id="coop">友達と遊ぶ</button><button id="start">出撃</button></div></section>

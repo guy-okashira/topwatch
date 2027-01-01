@@ -1,6 +1,6 @@
 // オンライン対戦の通信。部屋主の端末がゲームを計算し、参加者は操作を送って結果を受け取る。
 // 画面には触らない。encodeSnap と Mirror は Node だけでも動く。
-const NET_VER = 1, SNAP_HZ = 20, VIEW_DELAY = .11, BTN = ['alt', 'shift', 'e', 'q', 'reload'];
+const NET_VER = 2, SNAP_HZ = 20, VIEW_DELAY = .11, BTN = ['alt', 'shift', 'e', 'q', 'reload'];
 const WORLD_IDS = Object.keys(MAPS), PHASES = ['setup', 'play', 'end', 'over'], PROJ = ['arrow', 'water', 'note', 'rocket', 'bomb', 'fire', 'meteor'], CART = ['idle', 'push', 'contested'];
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
 
@@ -81,72 +81,150 @@ class Mirror extends Game {
   }
 }
 
-// 部屋主側: 届いた操作を安全な値に直して、そのヒーローに渡す
+// ---- 届いたデータの検査。決めた形と範囲から外れたものは、使わずに捨てる ----
+const isNum = (v, a = -1e7, b = 1e7) => typeof v === 'number' && v >= a && v <= b, isInt = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v), only = (m, keys) => Object.keys(m).every(k => keys.includes(k)), isHero = v => typeof v === 'string' && Object.hasOwn(HEROES, v);
+const nums = (a, n, lo, hi) => Array.isArray(a) && a.length === n && a.every(v => isNum(v, lo, hi)), list = (a, max, f) => Array.isArray(a) && a.length <= max && a.every(f);
+const okInput = m => only(m, ['s', 'x', 'y', 'a', 'b', 'f', 'h', 'c', 'v']) && isInt(m.s, 1, 1e9) && isNum(m.x, -1, 1) && isNum(m.y, -1, 1) && isNum(m.a, -3e4, 3e4) && isNum(m.b, -3e4, 3e4) && isInt(m.f, 0, 1) && isInt(m.h, 0, 31) && isNum(m.v) && Array.isArray(m.c) && m.c.length === 5 && m.c.every(v => isInt(v, 0, 999));
+const GUEST_MSG = { // 参加者から受け取ってよいもの。ダメージ、HP、勝敗を伝える手段は最初から無い
+  hi: m => only(m, ['k', 'ver', 'name', 'hero', 'code']) && isInt(m.ver, 0, 1e6) && typeof m.name === 'string' && m.name.length <= 24 && isHero(m.hero) && typeof m.code === 'string' && m.code.length <= 20,
+  edit: m => only(m, ['k', 'team', 'hero']) && (m.team === undefined || isInt(m.team, 0, 1)) && (m.hero === undefined || isHero(m.hero)),
+  swap: m => only(m, ['k', 'id']) && isHero(m.id), ping: m => only(m, ['k', 't']) && isNum(m.t, 0, 1e13),
+};
+const okSnap = s => isInt(s.n, 0, 1e9) && isNum(s.t, 0, 1e7) && isInt(s.r, 0, 99) && isInt(s.w, 0, WORLD_IDS.length - 1) && isInt(s.ph, 0, 3) && isNum(s.pt) && isInt(s.ot, 0, 1) && nums(s.wi, 2, 0, 9) && isInt(s.mw, -1, 1) && isNum(s.tm, 0, 9999) && (s.P === 0 || (nums(s.P, 7, -1, 100) && isInt(s.P[0], -1, 1) && isInt(s.P[2], -1, 1))) && (s.C === 0 || (nums(s.C, 4, 0, 1e5) && isInt(s.C[2], 0, 2)))
+  && list(s.H, 10, a => Array.isArray(a) && a.length === 30 && isInt(a[1], 0, HERO_IDS.length - 1) && isInt(a[7], 0, 65535) && a.every((v, i) => i === 26 ? v === 0 || nums(v, 2) : i === 28 ? v === 0 || (Array.isArray(v) && list(v, 10, u => isNum(u))) : isNum(v)))
+  && list(s.J, 400, a => nums(a, 10) && isInt(a[1], 0, PROJ.length - 1) && isNum(a[7], 0, 200)) && list(s.Z, 60, a => nums(a, 7) && isNum(a[3], 1, 1000)) && list(s.B, 40, a => nums(a, 2)) && list(s.K, 40, v => isNum(v, 0, 99)) && (s.S === 0 || list(s.S, 10, a => Array.isArray(a) && a.length === 6 && nums(a.slice(0, 5), 5) && typeof a[5] === 'string' && a[5].length <= 24));
+const EV_TYPES = new Set('round go open captured check overtime roundend over ult cast reload kill hurt heal boom quake swing zap bolt tracer wave sonar block break spark blink spawn revive pack splash stick hit bow water note'.split(' '));
+const okEvents = m => isNum(m.t, 0, 1e7) && list(m.e, 800, e => isObj(e) && EV_TYPES.has(e.type) && Object.entries(e).every(([k, v]) => k === 'h' || k === 'src' ? isInt(v, 0, 1e6) : k === 'team' ? isInt(v, 0, 1) : k === 'r' ? isNum(v, 0, 2000) : typeof v === 'string' ? v.length <= 16 : typeof v === 'boolean' || isNum(v)));
+const okStart = g => isObj(g) && Object.hasOwn(MODES, g.mode) && Object.hasOwn(DIFFS, g.diff) && isInt(g.world, 0, WORLD_IDS.length - 1) && list(g.heroes, 10, a => Array.isArray(a) && a.length === 4 && isInt(a[0], 1, 1e6) && isInt(a[1], 0, HERO_IDS.length - 1) && isInt(a[2], 0, 1) && typeof a[3] === 'string' && a[3].length <= 24) && g.heroes.some(a => a[0] === g.you) && (g.mode === 'control') === (WORLD_IDS[g.world] !== 'minato');
+const okRoom = m => isObj(m.info) && Object.hasOwn(MODES, m.info.mode) && Object.hasOwn(DIFFS, m.info.diff) && isInt(m.info.max, 2, 10) && typeof m.info.locked === 'boolean' && list(m.players, 10, p => isObj(p) && typeof p.pid === 'string' && p.pid.length <= 8 && typeof p.name === 'string' && p.name.length <= 24 && isInt(p.team, 0, 1) && isHero(p.hero));
+class Bucket { // 一定時間に受け取る数の上限
+  constructor(rate, burst) { this.rate = rate; this.burst = this.n = burst; this.t = performance.now(); }
+  take() { const now = performance.now(); this.n = Math.min(this.burst, this.n + (now - this.t) / 1000 * this.rate); this.t = now; if (this.n < 1) return false; this.n--; return true; }
+}
+
+// 部屋主側: 検査を通った操作を、そのヒーローに渡す
 class RemotePad {
   constructor() { this.m = null; this.c = null; this.n = [0, 0, 0, 0, 0]; this.seq = 0; this.age = 0; }
-  take(m) { if (!m || !(m.s > this.seq)) return; for (const k of ['s', 'x', 'y', 'a', 'b', 'h', 'v']) if (!Number.isFinite(m[k])) return; if (!Array.isArray(m.c) || m.c.length !== 5 || !m.c.every(Number.isInteger)) return; if (this.c) m.c.forEach((v, i) => { if (v !== this.c[i]) this.n[i] = 1; }); this.c = m.c; this.m = m; this.seq = m.s; this.age = 0; }
+  take(m) { if (!isObj(m) || !okInput(m)) return false; if (m.s <= this.seq) return true; if (this.c) m.c.forEach((v, i) => { if (v !== this.c[i]) this.n[i] = 1; }); this.c = m.c; this.m = m; this.seq = m.s; this.age = 0; return true; }
   apply(h) {
     const m = this.m, I = h.input; if (!m) return; this.age++; if (this.age > 90) { h.input = noInput(); return; }
-    I.mx = clamp(m.x, -1, 1); I.my = clamp(m.y, -1, 1); I.ax = clamp(m.a, -9999, 9999); I.ay = clamp(m.b, -9999, 9999); I.fire = !!m.f; h.viewT = m.v;
+    I.mx = m.x; I.my = m.y; I.ax = m.a; I.ay = m.b; I.fire = !!m.f; h.viewT = m.v;
     BTN.forEach((k, i) => { if (this.n[i]) { if (h.prev[k]) I[k] = false; else { I[k] = true; this.n[i] = 0; } } else I[k] = !!(m.h >> i & 1); }); // 短い押下も取りこぼさない
     h.ack = this.seq + Math.min(this.age - 1, 6);
   }
 }
 
-// 部屋。PeerJS の中継サーバーで相手を見つけ、その後は端末同士で直接やりとりする
-const CODE_CH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), v => CODE_CH[v % CODE_CH.length]).join('');
-const cleanName = s => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim().slice(0, 12);
+// ---- 部屋 ----
+// PeerJS の中継サーバーで相手を見つけ、その後は端末同士で直接やりとりする。
+// 中継サーバーに渡すのは招待コードのハッシュだけで、コード・名前・ゲームの内容は渡さない。
+const CODE_CH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', CODE_LEN = 12; // 31^12 = 約59ビット
+function newCode() { let s = ''; while (s.length < CODE_LEN) for (const v of crypto.getRandomValues(new Uint8Array(24))) if (v < 248 && s.length < CODE_LEN) s += CODE_CH[v % 31]; return s; } // 248以上は捨てて偏りをなくす
+const cleanCode = s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''), okCode = s => s.length === CODE_LEN && [...s].every(c => CODE_CH.includes(c)), showCode = s => s.match(/.{1,4}/g).join('-');
+const roomId = async code => 'tw' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('topwatch-room:' + code)))].slice(0, 20).map(v => v.toString(16).padStart(2, '0')).join('');
+const cleanName = s => String(s ?? '').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').trim().slice(0, 12);
+const PEER_SET = { debug: 0, host: '0.peerjs.com', port: 443, path: '/', secure: true, config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }] } };
+const NO_RELAY = '中継サーバーにつながりませんでした。少し待ってから試してください。';
 class Room {
-  constructor(cb) { this.cb = cb; this.links = new Map(); this.players = []; this.closed = false; this.timer = setInterval(() => this.beat(), 1000); }
-  peerOpts() { return { debug: 0, ...(window.TW_PEER || {}) }; }
-  static host(cb, me) {
-    const r = new Room(cb); r.isHost = true; r.pid = 'host'; r.players = [{ pid: 'host', ...me, team: 0 }]; let tries = 0;
-    const open = () => {
-      r.code = newCode(); const p = r.peer = new Peer('topwatch-' + r.code, r.peerOpts());
-      p.on('open', () => { r.ready = true; cb.open(); }); p.on('connection', c => r.accept(c)); p.on('disconnected', () => { if (!r.closed && r.ready) setTimeout(() => { if (!r.closed && p.disconnected && !p.destroyed) p.reconnect(); }, 2000); });
-      p.on('error', e => { if (e.type === 'unavailable-id' && !r.ready && tries++ < 4) { p.destroy(); open(); } else if (!r.ready) r.fail('中継サーバーにつながりませんでした。少し待ってから試してください。'); });
-    }; open(); r.late = setTimeout(() => { if (!r.ready) r.fail('中継サーバーにつながりませんでした。少し待ってから試してください。'); }, 15000); return r;
+  constructor(cb) { this.cb = cb; this.links = new Map(); this.players = []; this.closed = false; this.knocks = []; this.timer = setInterval(() => this.beat(), 1000); }
+  peerOpts() { return { ...PEER_SET, ...(window.TW_PEER || {}) }; }
+  static host(cb, me, info) {
+    const r = new Room(cb); r.isHost = true; r.pid = 'host'; r.info = { max: 10, locked: false, ...info }; r.players = [{ pid: 'host', ...me, team: 0 }];
+    r.late = setTimeout(() => r.fail(NO_RELAY), 15000);
+    (async () => {
+      r.code = newCode(); const id = await roomId(r.code); if (r.closed) return; const p = r.peer = new Peer(id, r.peerOpts());
+      p.on('open', () => { clearTimeout(r.late); if (r.closed) return; if (r.ready) { if (r.info.locked) p.disconnect(); return; } r.ready = true; cb.open(); }); p.on('connection', c => r.accept(c));
+      p.on('disconnected', () => r.retry()); p.on('error', () => { if (!r.ready) r.fail(NO_RELAY); });
+    })().catch(() => r.fail(NO_RELAY)); return r;
   }
+  retry() { setTimeout(() => { const p = this.peer; if (!this.closed && this.ready && !this.info.locked && p.disconnected && !p.destroyed) p.reconnect(); }, 1500); }
   static join(cb, me, code) {
-    const r = new Room(cb); r.code = code; const p = r.peer = new Peer(r.peerOpts()), host = 'topwatch-' + code;
-    p.on('open', () => { const o = { serialization: 'raw' }; r.ev = p.connect(host, { ...o, reliable: true, label: 'ev' }); r.st = p.connect(host, { ...o, reliable: false, label: 'st' }); r.ev.on('open', () => r.send({ k: 'hi', ver: NET_VER, name: me.name, hero: me.hero })); for (const c of [r.ev, r.st]) { c.on('data', d => r.fromHost(d)); c.on('close', () => r.fail('部屋とのつながりが切れました。')); c.on('error', () => {}); } });
-    p.on('error', e => { if (!r.ready) r.fail(e.type === 'peer-unavailable' ? '部屋が見つかりません。合言葉を確かめてください。' : '中継サーバーにつながりませんでした。少し待ってから試してください。'); });
-    r.late = setTimeout(() => { if (!r.ready) r.fail('部屋につながりませんでした。回線の組み合わせによっては直接つながらないことがあります。別の回線(スマホのテザリングなど)で試してください。'); }, 20000); return r;
+    const r = new Room(cb); r.code = code; r.late = setTimeout(() => r.fail('部屋につながりませんでした。回線の組み合わせによっては直接つながらないことがあります。別の回線(スマホのテザリングなど)で試してください。'), 20000);
+    (async () => {
+      const host = await roomId(code); if (r.closed) return; const p = r.peer = new Peer(r.peerOpts());
+      p.on('connection', c => c.close()); // 参加者は誰からの接続も受けない
+      p.on('open', () => { if (r.ev) return; const o = { serialization: 'raw' }; r.ev = p.connect(host, { ...o, reliable: true, label: 'ev' }); r.st = p.connect(host, { ...o, reliable: false, label: 'st' }); r.ev.on('open', () => r.send({ k: 'hi', ver: NET_VER, name: me.name, hero: me.hero, code })); for (const c of [r.ev, r.st]) { c.on('data', d => r.fromHost(d, c)); c.on('close', () => r.fail(r.why || (r.ready ? '部屋とのつながりが切れました。' : '参加できませんでした。部屋がロック中か、混み合っています。'))); c.on('error', () => {}); } });
+      p.on('error', e => { if (!r.ready && !r.waiting) r.fail(e.type === 'peer-unavailable' ? '部屋が見つかりません。招待コードを確かめてください。ロック中の部屋にも入れません。' : NO_RELAY); });
+    })().catch(() => r.fail(NO_RELAY)); return r;
   }
+
+  // 部屋主: 接続の受付。ロック中と連打はここで断る
   accept(c) {
-    if (c.label !== 'ev' && c.label !== 'st') { c.close(); return; }
-    let L = this.links.get(c.peer); if (!L) { if (this.links.size > 20) { c.close(); return; } this.links.set(c.peer, L = { pid: 'p' + (this.nextPid = (this.nextPid || 0) + 1), pad: new RemotePad(), seen: performance.now() }); } L[c.label] = c;
-    c.on('data', d => { if (typeof d !== 'string' || d.length > 2000) return; let m; try { m = JSON.parse(d); } catch { return; } if (!m || typeof m !== 'object') return; L.seen = performance.now(); this.fromGuest(L, c.label, m); });
-    const bye = () => this.drop(c.peer); c.on('close', bye); c.on('error', () => {});
+    c.on('error', () => {}); const now = performance.now(), no = () => { const x = () => { try { c.close(); } catch { /* 切断済み */ } }; x(); c.on('open', x); };
+    if (this.closed || this.info.locked || (c.label !== 'ev' && c.label !== 'st')) return no();
+    let L = this.links.get(c.peer);
+    if (!L) {
+      this.knocks = this.knocks.filter(t => now - t < 30000); this.knocks.push(now);
+      if (this.knocks.length > 24) { this.lock(true); this.cb.note('接続の申し込みが多すぎるため、部屋を自動でロックしました。'); return no(); }
+      if ([...this.links.values()].filter(q => !q.in).length >= 10) return no();
+      L = { pid: 'p' + (this.nextPid = (this.nextPid || 0) + 1), peer: c.peer, pad: new RemotePad(), seen: now, born: now, bad: 0, over: 0, evB: new Bucket(6, 20), stB: new Bucket(90, 120) }; this.links.set(c.peer, L);
+    } else if (L[c.label]) return no();
+    L[c.label] = c; c.on('data', d => this.receive(L, c.label, d)); c.on('close', () => this.drop(c.peer));
   }
-  drop(id) { const L = this.links.get(id); if (!L) return; this.links.delete(id); for (const c of [L.ev, L.st]) try { c && c.close(); } catch { /* 切断済み */ } if (this.players.some(p => p.pid === L.pid)) { this.players = this.players.filter(p => p.pid !== L.pid); this.cb.left(L.pid); this.share(); } }
-  to(c, m) { if (c && c.open) c.send(typeof m === 'string' ? m : JSON.stringify(m)); }
+  receive(L, label, d) { // 量 → 大きさ → 形 の順に検査する
+    if (this.links.get(L.peer) !== L) return;
+    if (!L[label + 'B'].take()) { if (++L.over > 300) this.drop(L.peer, '通信量が多すぎるため切断しました。'); return; }
+    let m = null; if (typeof d === 'string' && d.length <= 400) try { m = JSON.parse(d); } catch { /* 下で捨てる */ }
+    const ok = isObj(m) && (label === 'st' ? !L.in || L.pad.take(m) : typeof m.k === 'string' && Object.hasOwn(GUEST_MSG, m.k) && GUEST_MSG[m.k](m));
+    if (!ok) { if (++L.bad >= 20) this.drop(L.peer, '不正なデータが続いたため切断しました。'); return; }
+    L.seen = performance.now(); if (label === 'ev') this.fromGuest(L, m);
+  }
+  drop(id, why) {
+    const L = this.links.get(id); if (!L) return; this.links.delete(id); if (why) this.to(L.ev, { k: 'no', why });
+    setTimeout(() => { for (const c of [L.ev, L.st]) try { c && c.close(); } catch { /* 切断済み */ } }, why ? 250 : 0);
+    if (L.in) { this.players = this.players.filter(p => p.pid !== L.pid); this.cb.left(L.pid); } this.share();
+  }
+  get asks() { return [...this.links.values()].filter(L => L.ask && !L.in); }
+  answer(pid, yes) { // 承認するまで、部屋の情報は何も送らない
+    const L = this.asks.find(q => q.pid === pid); if (!L) return; if (!yes) { this.drop(L.peer, '部屋主が参加を承認しませんでした。'); return; }
+    if (this.players.length >= this.info.max) { this.cb.note('満員です。人数の上限を増やすと承認できます。'); return; }
+    const n = t => this.players.filter(p => p.team === t).length, team = n(1) < n(0) ? 1 : 0; L.in = true; this.players.push({ pid, name: L.ask.name, team, hero: this.freeHero(team, L.ask.hero, pid) }); this.to(L.ev, { k: 'in', pid }); this.share(); this.cb.joined(L);
+  }
+  kick(pid) { const L = [...this.links.values()].find(q => q.pid === pid); if (L) this.drop(L.peer, '部屋主の操作で退出しました。'); }
+  lock(v) { // ロック中は中継サーバーからも外れるので、新しい人は部屋を見つけられない。参加済みの人には影響しない
+    if (!this.isHost || this.info.locked === v) return; this.info.locked = v; const p = this.peer;
+    if (v) { for (const L of this.links.values()) if (!L.in) this.drop(L.peer, '部屋がロックされました。'); if (!p.disconnected) p.disconnect(); } else { this.knocks = []; if (p.disconnected && !p.destroyed) p.reconnect(); } this.share();
+  }
+  limit(n) { this.info.max = clamp(n, Math.max(2, this.players.length), 10); this.share(); }
+  to(c, m) { if (c && c.open) try { c.send(typeof m === 'string' ? m : JSON.stringify(m)); } catch { /* 切断中 */ } }
   send(m) { this.to(this.ev, m); }
   all(m, state) { const s = JSON.stringify(m); for (const L of this.links.values()) { if (!L.in) continue; const c = state ? L.st : L.ev; if (state && (!c || (c.dataChannel && c.dataChannel.bufferedAmount > 48000))) continue; this.to(c, s); } }
   freeHero(team, want, pid) { const used = this.players.filter(p => p.team === team && p.pid !== pid).map(p => p.hero); return !used.includes(want) ? want : HERO_IDS.find(k => !used.includes(k) && HEROES[k].role === HEROES[want].role) || HERO_IDS.find(k => !used.includes(k)); }
   // 参加者・部屋主どちらの変更もここを通す
   edit(pid, m) {
     const p = this.players.find(q => q.pid === pid); if (!p) return;
-    if (m.team === 0 || m.team === 1) { if (m.team !== p.team && this.players.filter(q => q.team === m.team).length < 5) { p.team = m.team; p.hero = this.freeHero(p.team, p.hero, pid); } }
-    if (typeof m.hero === 'string' && Object.hasOwn(HEROES, m.hero) && this.freeHero(p.team, m.hero, pid) === m.hero) p.hero = m.hero;
-    if (m.name !== undefined) p.name = cleanName(m.name) || p.name; this.share();
+    if (m.team !== undefined && m.team !== p.team && this.players.filter(q => q.team === m.team).length < 5) { p.team = m.team; p.hero = this.freeHero(p.team, p.hero, pid); }
+    if (m.hero !== undefined && this.freeHero(p.team, m.hero, pid) === m.hero) p.hero = m.hero; this.share();
   }
-  fromGuest(L, label, m) {
-    if (label === 'st') { if (L.in) L.pad.take(m); return; }
-    if (m.k === 'hi' && !L.in) {
-      if (m.ver !== NET_VER) { this.to(L.ev, { k: 'no', why: 'ゲームのバージョンが違います。お互いにページを再読み込みしてください。' }); return; }
-      if (this.players.length >= 10) { this.to(L.ev, { k: 'no', why: '部屋は満員です。' }); return; }
-      L.in = true; const n = t => this.players.filter(p => p.team === t).length, team = n(1) < n(0) ? 1 : 0, hero = typeof m.hero === 'string' && Object.hasOwn(HEROES, m.hero) ? m.hero : 'ren'; this.players.push({ pid: L.pid, name: cleanName(m.name) || 'ゲスト', team, hero: this.freeHero(team, hero, L.pid) });
-      this.to(L.ev, { k: 'in', pid: L.pid }); this.share(); this.cb.joined(L); return;
+  fromGuest(L, m) {
+    if (m.k === 'ping') { this.to(L.ev, { k: 'pong', t: m.t }); return; }
+    if (m.k === 'hi') {
+      if (L.in || L.ask) return; if (m.ver !== NET_VER) { this.drop(L.peer, 'ゲームのバージョンが違います。お互いにページを再読み込みしてください。'); return; }
+      if (m.code !== this.code) { this.drop(L.peer, '招待コードが違います。'); return; } if (this.players.length >= this.info.max) { this.drop(L.peer, '部屋は満員です。'); return; }
+      L.ask = { name: cleanName(m.name) || 'ゲスト', hero: m.hero }; this.to(L.ev, { k: 'wait' }); this.cb.asked(L); this.share(); return;
     }
-    if (!L.in) return; if (m.k === 'edit') this.edit(L.pid, m); else if (m.k === 'swap') this.cb.swap(L.pid, m.id); else if (m.k === 'ping') this.to(L.ev, { k: 'pong', t: m.t });
+    if (!L.in) return; if (m.k === 'edit') this.edit(L.pid, m); else if (m.k === 'swap') this.cb.swap(L.pid, m.id);
   }
-  fromHost(d) {
-    let m; try { m = JSON.parse(d); } catch { return; } if (this.closed) return; this.heard = performance.now();
-    if (m.H) this.cb.snap(m); else if (m.k === 'ev') this.cb.events(m.t, m.e); else if (m.k === 'in') { this.pid = m.pid; this.ready = true; clearTimeout(this.late); } else if (m.k === 'room') { this.players = m.players; this.info = m.info; this.cb.room(); } else if (m.k === 'start') this.cb.start(m.g); else if (m.k === 'lobby') this.cb.lobby(); else if (m.k === 'pong') this.rtt = Math.round(performance.now() - m.t); else if (m.k === 'no') this.fail(String(m.why)); else if (m.k === 'bye') this.fail('部屋主が部屋を閉じました。');
+  fromHost(d, c) {
+    if (this.closed) return; let m = null; if (typeof d === 'string' && d.length <= 65536) try { m = JSON.parse(d); } catch { /* 下で捨てる */ }
+    const bad = () => { if ((this.badN = (this.badN || 0) + 1) >= 20) this.fail('部屋から不正なデータが届いたため切断しました。'); }; if (!isObj(m)) return bad(); this.heard = performance.now();
+    if (c === this.st) return okSnap(m) ? this.cb.snap(m) : bad();
+    if (m.k === 'ev' && okEvents(m)) this.cb.events(m.t, m.e); else if (m.k === 'wait') { this.waiting = true; clearTimeout(this.late); this.cb.wait(); }
+    else if (m.k === 'in' && typeof m.pid === 'string' && m.pid.length <= 8) { this.pid = m.pid; this.ready = true; clearTimeout(this.late); }
+    else if (m.k === 'room' && okRoom(m)) { this.players = m.players.map(p => ({ pid: p.pid, name: cleanName(p.name), team: p.team, hero: p.hero })); this.info = m.info; this.cb.room(); } else if (m.k === 'start' && okStart(m.g)) { m.g.heroes.forEach(a => { a[3] = cleanName(a[3]); }); this.cb.start(m.g); }
+    else if (m.k === 'lobby') this.cb.lobby(); else if (m.k === 'pong' && isNum(m.t, 0, 1e13)) this.rtt = Math.max(0, Math.round(performance.now() - m.t)); else if (m.k === 'no') { this.why = cleanText(m.why); this.fail(this.why); } else bad();
   }
-  share() { this.all({ k: 'room', players: this.players, info: this.info }); this.cb.room(); }
-  beat() { const now = performance.now(); if (this.isHost) { for (const [id, L] of this.links) if (now - L.seen > 15000) this.drop(id); } else if (this.ready) { this.send({ k: 'ping', t: now }); if (now - (this.heard || now) > 12000) this.fail('部屋とのつながりが切れました。'); } }
+  share() { if (this.closed) return; this.all({ k: 'room', players: this.players, info: this.info }); this.cb.room(); }
+  beat() {
+    const now = performance.now();
+    if (this.isHost) { for (const [id, L] of this.links) { if (now - L.seen > 15000 || (!L.ask && now - L.born > 15000)) this.drop(id); else if (!L.in && now - L.born > 120000) this.drop(id, '承認の待ち時間が過ぎました。もう一度申し込んでください。'); } }
+    else if (this.ready || this.waiting) { this.send({ k: 'ping', t: now }); if (now - (this.heard || now) > 12000) this.fail('部屋とのつながりが切れました。'); }
+  }
   fail(why) { if (this.closed) return; this.close(); this.cb.fail(why); }
-  close() { if (this.closed) return; if (this.isHost) this.all({ k: 'bye' }); this.closed = true; clearInterval(this.timer); clearTimeout(this.late); const p = this.peer; setTimeout(() => { try { p.destroy(); } catch { /* 終了済み */ } }, this.isHost ? 300 : 0); }
+  close() { // 解散: 接続を切り、コード、参加者、相手の接続情報をメモリからも消す
+    if (this.closed) return; if (this.isHost) for (const L of this.links.values()) this.to(L.ev, { k: 'no', why: '部屋主が部屋を閉じました。' }); this.closed = true; clearInterval(this.timer); clearTimeout(this.late);
+    const p = this.peer, wipe = () => { try { p && p.destroy(); } catch { /* 終了済み */ } this.peer = this.ev = this.st = null; };
+    this.links.clear(); this.players = []; this.knocks = []; this.code = this.pid = null; if (p && this.isHost) setTimeout(wipe, 300); else wipe();
+  }
 }
+const cleanText = s => String(s ?? '').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').slice(0, 80);

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>通信先と送る内容 | トップウォッチ</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,"><link rel="stylesheet" href="style.css">
+<style>html,body{height:auto}body{overflow:auto;background:#fffaf0;user-select:text;-webkit-user-select:text}main{max-width:760px;margin:auto;padding:32px 20px 64px}h1{font-size:34px;text-shadow:none;transform:none;letter-spacing:0}h2{font-size:22px;margin:32px 0 8px}h3{font-size:17px;margin:18px 0 2px}p{margin:6px 0}ul{margin:6px 0;padding-left:1.3em}a{color:inherit}</style></head><body><main>
+<h1>通信先と送る内容</h1>
+<p>このゲームには、利用者の登録、広告、アクセス解析はありません。ゲームの作者が情報を集めるサーバーもありません。ただし、ネットにつなぐ以上、下のサービスと一緒に遊ぶ相手にはIPアドレスなどが伝わります。</p>
+
+<h2>ページを開いたとき</h2>
+<h3>GitHub Pages(guy-okashira.github.io)</h3>
+<p>ゲームのファイルを受け取るための通信です。IPアドレス、ブラウザの種類、開いたファイル名と時刻が伝わります。招待URLの「#」より後ろにあるコードは送られません。文字のフォントも同じ場所から読み込みます。</p>
+<p>1人で遊ぶ場合の通信先は、ここだけです。</p>
+
+<h2>「部屋を作る」「参加する」を押したとき</h2>
+<h3>PeerJS の中継サーバー(0.peerjs.com)</h3>
+<p>相手のブラウザを見つけるために使います。送るのは次の内容です。</p>
+<ul><li>部屋の番号。招待コードから計算した値(SHA-256)で、コードそのものは送りません</li><li>参加者に割り当てられる使い捨ての番号と、接続用の使い捨ての鍵</li><li>つなぎ方の情報。IPアドレス、ポート番号、暗号化に使う証明書の指紋、データ通信路の名前(「ev」「st」)と設定を含みます</li><li>PeerJSの版番号と、接続を保つための定期的な合図</li></ul>
+<p>名前、ヒーロー、操作、試合の内容は送りません。</p>
+<h3>Google の STUN サーバー(stun.l.google.com:19302)</h3>
+<p>自分の回線が外からどう見えるかを調べます。IPアドレスとポート番号が伝わります。</p>
+<h3>PeerJS の TURN サーバー(eu-0.turn.peerjs.com、us-0.turn.peerjs.com:3478)</h3>
+<p>直接つながらない場合に備えて接続を準備するため、IPアドレスとポート番号、PeerJS共通の公開の利用者名が伝わります。直接つながらなかったときは、下の試合データがここを経由します。データは端末同士で暗号化されているので、サーバーは中身を読めません。</p>
+
+<h2>一緒に遊ぶ相手に送るもの</h2>
+<ul><li><b>参加者から部屋主へ:</b> ゲームの版番号、入力した名前、選んだヒーローとチーム、招待コード、移動と照準とボタンの操作、通信の遅れを測る時刻</li><li><b>部屋主から承認した参加者へ:</b> 全員の名前、チーム、ヒーロー、人数の上限などの部屋の設定、位置やHPなどの試合の状態、スコア</li><li><b>接続の性質上伝わるもの:</b> 直接つなぐため、部屋主と、参加を申し込んだ人は、お互いのIPアドレスを知ることができます。申し込みを断った場合も同じです。参加者同士は直接つながりません</li></ul>
+<p>通信はすべてブラウザの機能(DTLS)で暗号化されます。</p>
+
+<h2>保存するもの</h2>
+<p>この端末のブラウザに、選んだヒーロー、モード、敵の強さ、音量だけを保存します。名前、招待コード、IPアドレス、相手の情報、試合の記録は保存しません。部屋を出るか解散すると、接続を切り、招待コードと参加者の情報を消します。</p>
+
+<h2>限界</h2>
+<ul><li>GitHub、PeerJS、Googleが、受け取った情報をどれだけの期間記録するかは、このゲームからは決められません。</li><li>試合の計算は部屋主の端末で行います。部屋主自身の不正は防げません。</li><li>参加者の端末には、画面に出ていない敵の位置も届きます。改造したブラウザなら見ることができます。</li><li>名前は自由に付けられます。承認するときは、通話などで本人か確かめると確実です。</li></ul>
+<p><a href="./">ゲームに戻る</a></p>
+</main></body></html>

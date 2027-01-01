@@ -12,7 +12,7 @@
   // ---- メニュー ----
   const pickBtn = (id, on, act) => { const b = el('button', 'pick'); b.style.setProperty('--c', HEROES[id].color); b.append(el('canvas'), HEROES[id].name); b.setAttribute('aria-pressed', on); b.onclick = act; b.dataset.id = id; return b; };
   for (const r in ROLES) { const f = el('fieldset'); f.append(el('legend', '', ROLES[r])); HERO_IDS.filter(k => HEROES[k].role === r).forEach(k => f.append(pickBtn(k, false, () => room ? want({ hero: k }) : choose(k)))); $('roster').append(f); }
-  function seg(box, data, key, after) { for (const k in data) { const b = el('button', '', data[k].name); b.setAttribute('role', 'radio'); b.onclick = () => { if (room && !room.isHost) return; set[key] = k; upd(); store(); if (room) { room.info = { mode: set.mode, diff: set.diff }; room.share(); } }; b.dataset.k = k; $(box).append(b); } const upd = () => { for (const b of $(box).children) b.setAttribute('aria-checked', b.dataset.k === set[key]); after && after(); }; upd(); segs.push(upd); }
+  function seg(box, data, key, after) { for (const k in data) { const b = el('button', '', data[k].name); b.setAttribute('role', 'radio'); b.onclick = () => { if (room && !room.isHost) return; set[key] = k; upd(); store(); if (room) { Object.assign(room.info, { mode: set.mode, diff: set.diff }); room.share(); } }; b.dataset.k = k; $(box).append(b); } const upd = () => { for (const b of $(box).children) b.setAttribute('aria-checked', b.dataset.k === set[key]); after && after(); }; upd(); segs.push(upd); }
   const segs = []; seg('modes', MODES, 'mode', () => { $('mdesc').textContent = MODES[set.mode].desc; });
   seg('diffs', Object.fromEntries(Object.entries(DIFFS).map(([k, v]) => [k, { name: '敵: ' + v.name }])), 'diff');
   function choose(id) {
@@ -35,8 +35,8 @@
   function setPause(v, result) {
     paused = v; $('pause').hidden = !v; if (!v) return; keys.clear(); mouse.l = mouse.r = false; $('board').hidden = true;
     $('resume').hidden = !!(result && room && !room.isHost); $('quit').textContent = !room ? 'メニューへ戻る' : room.isHost ? '試合を終えて部屋へ' : '部屋を出る';
-    const won = result && g.matchWinner === g.player.team; $('ptitle').textContent = result ? (won ? '勝利!' : '敗北…') : '一時停止'; $('resume').textContent = result ? 'もう一度' : '再開';
-    $('pbody').replaceChildren(...(result ? tables() : [help()])); if (room && !room.isHost && result) $('pbody').append(el('p', '', '部屋主が次の試合を始めるのを待っています。')); $('resume').focus();
+    const won = result && g.matchWinner === g.player.team; $('ptitle').textContent = result ? (won ? '勝利!' : '敗北…') : room ? 'メニュー' : '一時停止'; $('resume').textContent = result ? 'もう一度' : '再開';
+    $('pbody').replaceChildren(...(result ? tables() : [help(), ...(room && room.isHost ? [manage()] : [])])); if (room && !room.isHost && result) $('pbody').append(el('p', '', '部屋主が次の試合を始めるのを待っています。')); $('resume').focus();
   }
   $('resume').onclick = () => !over ? setPause(false) : room ? hostStart() : start();
   $('quit').onclick = () => { if (!room) menu(); else if (room.isHost) { room.all({ k: 'lobby' }); menu(); drawRoom(); } else leave(); }; $('menuBtn').onclick = () => setPause(true);
@@ -46,38 +46,51 @@
   // ---- 友達と遊ぶ部屋 ----
   const canNet = typeof Peer !== 'undefined' && !!window.RTCPeerConnection && window.top === window;
   const msg = m => { $('rmsg').textContent = m || ''; }, who = () => ({ name: cleanName($('pname').value) || 'プレイヤー', hero: set.hero });
-  $('pname').value = save.name || ''; $('pname').onchange = () => { set.name = cleanName($('pname').value); store(); }; set.name = save.name;
+  if (save.name !== undefined) store(); // 以前の版が保存した名前を消す。名前はこのページを開いている間だけ使う
   const showRoom = v => { $('room').hidden = !v; $('coop').setAttribute('aria-expanded', v); if (v && !canNet) { $('entry').hidden = true; msg('友達と遊ぶ機能は、GitHubで公開したページで使えます。'); } };
   $('coop').onclick = () => { if (!room) { showRoom($('room').hidden); if (!$('room').hidden) $('room').scrollIntoView({ block: 'nearest' }); } };
+  let hostNote = '', tried = -1e4;
   const cb = {
-    open() { room.info = { mode: set.mode, diff: set.diff }; drawRoom(); },
+    open() { drawRoom(); }, wait() { msg('部屋主の承認を待っています…'); }, note(m) { playing ? toast(m, 4) : msg(m); hostNote = m; }, asked(L) { if (playing) toast(L.ask.name + 'が参加を希望しています', 3); Sound.ask(); },
     room() { if (room && !room.isHost && room.info && MODES[room.info.mode] && DIFFS[room.info.diff]) { set.mode = room.info.mode; set.diff = room.info.diff; segs.forEach(f => f()); } drawRoom(); },
     joined(L) { if (!hosting) return; const p = room.players.find(q => q.pid === L.pid), h = g.join(L.pid, p.name); if (!h) return; p.team = h.team; p.hero = h.id; room.share(); room.to(L.ev, { k: 'start', g: initFor(L.pid) }); toast(p.name + 'が参加した'); },
     left(pid) { if (hosting) { const h = g.heroes.find(q => q.pid === pid); if (h) toast(h.name + 'が抜けたので、AIが引き継ぐ'); g.leave(pid); } },
     swap(pid, id) { const h = hosting && g.heroes.find(q => q.pid === pid); if (h && typeof id === 'string' && Object.hasOwn(HEROES, id) && g.canSwap(h) && g.swap(id, h)) keepHero(pid, id); },
-    start(i) { set.room = undefined; start(new Mirror(i)); }, lobby() { if (playing) menu(); drawRoom(); },
+    start(i) { start(new Mirror(i)); }, lobby() { if (playing) menu(); drawRoom(); },
     snap(s) { if (playing && g.onSnap) g.onSnap(s, performance.now() / 1000); }, events(t, l) { if (playing && g.onEvents && Array.isArray(l)) g.onEvents(t, l); },
-    fail(why) { room = null; if (playing) menu(); segs.forEach(f => f()); drawRoom(); showRoom(true); msg(why); },
+    fail(why) { room = null; forget(); if (playing) menu(); segs.forEach(f => f()); drawRoom(); showRoom(true); msg(why); },
   };
   const keepHero = (pid, id) => { const p = room.players.find(q => q.pid === pid); if (p) { p.hero = id; for (const q of room.players) if (q !== p && q.team === p.team && q.hero === id) q.hero = room.freeHero(q.team, q.hero, q.pid); } };
   const want = m => room.isHost ? room.edit('host', m) : room.send({ k: 'edit', ...m });
   const initFor = pid => ({ mode: g.mode, diff: g.diff, world: WORLD_IDS.indexOf(g.world.id), heroes: g.heroes.map(h => [h.uid, HERO_IDS.indexOf(h.id), h.team, h.name || '']), you: g.heroes.find(h => h.pid === pid).uid });
   function hostStart() { if (!room || !room.isHost) return; const G = new Game({ mode: set.mode, diff: set.diff, players: room.players, me: 'host' }); hosting = true; snapN = 0; snapT = 0; out = []; hostLast = performance.now(); start(G); for (const L of room.links.values()) if (L.in) { L.pad = new RemotePad(); room.to(L.ev, { k: 'start', g: initFor(L.pid) }); } }
-  function leave() { const r = room; room = null; if (r) r.close(); if (playing) menu(); drawRoom(); msg(''); }
+  const forget = () => { $('code').value = ''; $('rcode').textContent = ''; hostNote = ''; $('asks').replaceChildren(); $('teams').replaceChildren(); if (location.hash) history.replaceState(null, '', location.pathname + location.search); };
+  function leave() { const r = room; room = null; if (r) r.close(); forget(); if (playing) menu(); drawRoom(); msg(''); }
+  // 参加の申し込み(部屋主だけ。試合中も出る)と、部屋の管理
+  function drawAsks() {
+    const list = room && room.isHost ? room.asks : []; $('asks').replaceChildren(...list.map(L => { const d = el('div'), y = el('button', 'yes', '承認'), n = el('button', '', '断る'); y.onclick = () => room.answer(L.pid, true); n.onclick = () => room.answer(L.pid, false); d.append(el('p', '', L.ask.name + 'が参加を希望'), y, n); return d; }));
+    if (room && room.isHost && playing && paused && !$('pause').hidden) { const old = document.querySelector('#pbody .mng'); if (old) old.replaceWith(manage()); }
+  }
+  const lockBtn = () => { const b = el('button', '', room.info.locked ? 'ロックを解除' : '部屋をロック'); b.onclick = () => { hostNote = ''; room.lock(!room.info.locked); }; return b; };
+  const kickBtn = q => { const b = el('button', 'kick', '退出'); b.setAttribute('aria-label', q.name + 'を退出させる'); b.onclick = () => room.kick(q.pid); return b; };
+  function manage() { const d = el('div', 'mng'); d.append(el('h3', '', `部屋 ${room.players.length} / ${room.info.max}人`), lockBtn()); for (const q of room.players) if (q.pid !== 'host') { const p = el('p'); p.append(el('span', '', q.name), kickBtn(q)); d.append(p); } return d; }
+  $('cap').onchange = e => room && room.limit(+e.target.value); for (let i = 2; i <= 10; i++) $('cap').append(new Option(i + '人', i));
   function drawRoom() {
+    drawAsks();
     const on = !!(room && room.ready && room.info); $('entry').hidden = !!room || !canNet; $('lobby').hidden = !on; $('start').disabled = !!room && !room.isHost || !!room && !on; $('start').textContent = !room ? '出撃' : room.isHost ? '試合開始' : '開始待ち';
     for (const b of document.querySelectorAll('.seg button')) b.disabled = !!room && !room.isHost; if (room) showRoom(true); if (!on) { if (!room) for (const b of document.querySelectorAll('#roster .pick')) b.disabled = false; return; }
-    msg(room.isHost ? 'このページを閉じると、全員の試合が終わります。' : ''); $('rcode').textContent = room.code; const me = room.players.find(p => p.pid === room.pid); if (!me) return;
+    msg(room.isHost ? hostNote || (room.info.locked ? 'ロック中です。新しい人は参加できません。' : 'このページを閉じると、全員の試合が終わります。') : ''); $('rcode').textContent = room.code ? showCode(room.code) : '';
+    $('capl').hidden = $('copy').hidden = !room.isHost; $('cap').value = room.info.max; for (const o of $('cap').options) o.disabled = +o.value < room.players.length; $('lockbox').replaceChildren(...(room.isHost ? [lockBtn()] : [])); const me = room.players.find(p => p.pid === room.pid); if (!me) return;
     if (!playing && me.hero !== set.hero) choose(me.hero);
     for (const b of document.querySelectorAll('#roster .pick')) b.disabled = room.players.some(p => p !== me && p.team === me.team && p.hero === b.dataset.id);
     const esc = room.info.mode !== 'control', atk = room.info.mode === 'defend' ? 1 : 0;
-    $('teams').replaceChildren(...[0, 1].map(T => { const d = el('div', '', 'チーム' + 'AB'[T] + (esc ? (T === atk ? '(攻撃)' : '(防衛)') : '')), L = room.players.filter(p => p.team === T); for (let i = 0; i < 5; i++) { const q = L[i], r = el('p', !q ? 'bot' : q === me ? 'me' : ''); r.append(el('span', '', q ? q.name : 'AI')); if (q && HEROES[q.hero]) r.append(el('span', '', HEROES[q.hero].name)); d.append(r); } return d; }));
+    $('teams').replaceChildren(...[0, 1].map(T => { const d = el('div', '', 'チーム' + 'AB'[T] + (esc ? (T === atk ? '(攻撃)' : '(防衛)') : '')), L = room.players.filter(p => p.team === T); for (let i = 0; i < 5; i++) { const q = L[i], r = el('p', !q ? 'bot' : q === me ? 'me' : ''); r.append(el('span', '', q ? q.name : 'AI')); if (q && HEROES[q.hero]) r.append(el('span', '', HEROES[q.hero].name)); d.append(r); if (q && room.isHost && q !== me) r.append(kickBtn(q)); } return d; }));
   }
-  $('mk').onclick = () => { Sound.start(); set.name = cleanName($('pname').value); store(); room = Room.host(cb, who()); drawRoom(); msg('部屋を作っています…'); };
-  const join = () => { const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 6) { msg('合言葉は6文字です。'); return; } Sound.start(); set.name = cleanName($('pname').value); store(); room = Room.join(cb, who(), c); drawRoom(); msg('部屋につないでいます…'); };
+  $('mk').onclick = () => { Sound.start(); room = Room.host(cb, who(), { mode: set.mode, diff: set.diff }); drawRoom(); msg('部屋を作っています…'); };
+  const join = () => { const c = cleanCode($('code').value), now = performance.now(); if (!okCode(c)) { msg('招待コードは12文字です。'); return; } if (now - tried < 3000) { msg('少し待ってから、もう一度押してください。'); return; } tried = now; Sound.start(); room = Room.join(cb, who(), c); drawRoom(); msg('部屋につないでいます…'); };
   $('joinf').onsubmit = e => { e.preventDefault(); join(); }; $('leave').onclick = leave; $('flip').onclick = () => { const me = room.players.find(p => p.pid === room.pid); want({ team: 1 - me.team }); };
-  $('copy').onclick = () => { const u = location.href.split('#')[0] + '#' + room.code; navigator.clipboard.writeText(u).then(() => msg('招待URLをコピーしました。友達に送ってください。'), () => msg(u)); };
-  const fromUrl = () => { const c = location.hash.slice(1).toUpperCase(); if (/^[A-Z0-9]{6}$/.test(c) && !room && !playing) { $('code').value = c; showRoom(true); requestAnimationFrame(() => $('room').scrollIntoView({ block: 'nearest' })); if (canNet) msg('招待されています。名前を入れて「参加する」を押してください。'); } }; addEventListener('hashchange', fromUrl); fromUrl();
+  $('copy').onclick = () => { const u = location.href.split('#')[0] + '#' + showCode(room.code); navigator.clipboard.writeText(u).then(() => msg('招待URLをコピーしました。友達に送ってください。'), () => msg(u)); };
+  const fromUrl = () => { const c = cleanCode(location.hash.slice(1)); if (okCode(c) && !room && !playing) { $('code').value = showCode(c); showRoom(true); requestAnimationFrame(() => $('room').scrollIntoView({ block: 'nearest' })); if (canNet) msg('招待されています。名前を入れて「参加する」を押してください。'); } }; addEventListener('hashchange', fromUrl); fromUrl();
   addEventListener('pagehide', () => { if (room) room.close(); });
   function tables() {
     return [g.player.team, 1 - g.player.team].map(T => { const t = el('table', T === g.player.team ? '' : 'b'), hd = el('tr'); [T === g.player.team ? '味方' : '敵', '撃破', 'アシスト', 'デス', 'ダメージ', '回復'].forEach(x => hd.append(el('th', '', x))); t.append(hd); for (const h of g.heroes.filter(q => q.team === T)) { const r = el('tr', h === g.player ? 'mine' : ''); [(h.name ? h.name + ' / ' : '') + h.def.name + (h === g.player && !h.name ? '(あなた)' : ''), h.k, h.a, h.d, Math.round(h.dmg), Math.round(h.heal)].forEach(x => r.append(el('td', '', x))); t.append(r); } return t; });
@@ -171,7 +184,7 @@
   function frame(now) {
     const dt = Math.min(.1, (now - last) / 1000); last = now; const me = playing ? g.player : null;
     const mirror = playing && g instanceof Mirror, flush = () => { const list = g.events; g.events = []; for (const e of list) { R.event(g, e, me); if (playing) { Sound.event(e, me); onEvent(e); } } };
-    if (mirror) { acc = Math.min(acc + dt, .25); let m = null; while (acc >= STEP) { acc -= STEP; playerInput(); m = g.tick(STEP); } if (m && (inN = !inN || m.h !== lastH || m.f !== lastF)) { lastH = m.h; lastF = m.f; room.to(room.st, m); } g.view(now / 1000, dt); flush(); }
+    if (mirror) { acc = Math.min(acc + dt, .25); let m = null; while (acc >= STEP) { acc -= STEP; playerInput(); m = g.tick(STEP); } if (m && (inN = !inN || m.h !== lastH || m.f !== lastF)) { lastH = m.h; lastF = m.f; room.to(room.st, m); } try { g.view(now / 1000, dt); flush(); } catch { room.fail('部屋から届いたデータを処理できないため切断しました。'); requestAnimationFrame(frame); return; } }
     else if (hosting) { hostRun(now); flush(); } else if (!paused && !document.hidden) {
       acc += dt; while (acc >= STEP) { acc -= STEP; if (playing) playerInput(); g.step(STEP); flush(); }
       if (!playing && g.phase === 'over') g = new Game({ attract: true });
