@@ -128,7 +128,7 @@ class Game {
       const want = { tank: 1, dps: 2, sup: 2 }, used = [], team5 = () => this.heroes.filter(h => h.team === team).length < 5;
       for (const p of players || (attract ? [] : [{ pid: me, hero, team: 0 }])) if (p.team === team && team5()) { const h = this.add(p.hero, team, true); h.pid = p.pid; h.name = p.name || ''; want[HEROES[p.hero].role]--; used.push(p.hero); }
       for (const r in want) for (let i = 0; i < want[r] && team5(); i++) {
-        const id = pick(HERO_IDS.filter(k => HEROES[k].role === r && !used.includes(k))); used.push(id); this.add(id, team, false);
+        const id = pick(BOT_IDS.filter(k => HEROES[k].role === r && !used.includes(k))); used.push(id); this.add(id, team, false);
       }
     }
     this.player = this.heroes.find(h => h.human && h.pid === me) || null; this.sides();
@@ -138,10 +138,21 @@ class Game {
     const n = t => this.heroes.some(h => h.human && h.team === t); this.foe = this.attract || n(0) === n(1) ? -1 : n(0) ? 1 : 0;
   }
   join(pid, name) { // 途中参加: 人が少ないチームのボットと交代
-    const c = t => this.heroes.filter(h => h.human && h.team === t).length, t = c(1) < c(0) ? 1 : 0, h = [t, 1 - t].map(k => this.heroes.find(q => !q.human && q.team === k)).find(Boolean);
+    const c = t => this.heroes.filter(h => h.human && h.team === t).length, t = c(1) < c(0) ? 1 : 0, h = [t, 1 - t].map(k => this.heroes.find(q => !q.human && !q.summon && q.team === k)).find(Boolean);
     if (!h) return null; h.human = true; h.pid = pid; h.name = name; h.input = noInput(); this.sides(); return h;
   }
-  leave(pid) { const h = this.heroes.find(q => q.human && q.pid === pid); if (h) { h.human = false; h.pid = h.name = undefined; h.input = noInput(); h.viewT = undefined; this.sides(); } }
+  leave(pid) { const h = this.heroes.find(q => q.human && q.pid === pid); if (h) { h.human = false; h.pid = h.name = undefined; h.input = noInput(); h.viewT = undefined; this.botHero(h); this.sides(); } }
+  botHero(h) { // AIが使わないヒーローなら、同じロールの空いているヒーローに替える
+    if (!h.def.noBot) return; const s = [h.x, h.y, h.dead, h.respawn, h.hp / h.max]; this.setHero(h, pick(BOT_IDS.filter(k => HEROES[k].role === h.def.role && !this.heroes.some(q => q.team === h.team && !q.summon && q.id === k)))); [h.x, h.y, h.dead, h.respawn] = s; h.hp = s[4] * h.max;
+  }
+  summons(team) { return this.heroes.filter(h => h.summon && h.team === team && !h.dead); }
+  summon(h) { // 足りない人数だけ、本人のまわりに呼び出す
+    const have = this.summons(h.team), ids = have.map(q => q.id); if (have.length >= MAX_SUMMON) return false;
+    for (let i = have.length; i < MAX_SUMMON; i++) {
+      const id = pick(BOT_IDS.filter(k => !ids.includes(k))); ids.push(id); const s = this.add(id, h.team, false), a = h.aim + (i - 1) * 1.9 + .5; s.summon = true; s.owner = h; s.aim = h.aim;
+      s.x = h.x; s.y = h.y; [s.x, s.y] = this.blinkTo(s, h.x + Math.cos(a) * 95, h.y + Math.sin(a) * 95); s.invuln = .8; this.ev('summon', { x: s.x, y: s.y, src: h });
+    }
+  }
   add(id, team, human) {
     const h = { uid: this.uid++, team, human, k: 0, d: 0, a: 0, dmg: 0, heal: 0, input: noInput(), prev: noInput(), ult: 0 };
     this.setHero(h, id); this.heroes.push(h); return h;
@@ -158,10 +169,10 @@ class Game {
   swap(id, p = this.player) { // 人間プレイヤーのヒーロー変更。同じロールの中で、味方と重複しない範囲
     if (!p || id === p.id) return true;
     if (!HEROES[id] || HEROES[id].role !== p.def.role) return false;
-    const mate = this.heroes.find(h => h.team === p.team && h !== p && h.id === id);
+    const mate = this.heroes.find(h => h.team === p.team && h !== p && !h.summon && h.id === id);
     if (mate && mate.human) return false;
-    if (mate) { const old = p.id, ult = mate.ult; const s = [mate.x, mate.y, mate.dead, mate.respawn, mate.hp / mate.max]; this.setHero(mate, old); mate.ult = ult * .5; [mate.x, mate.y, mate.dead, mate.respawn] = s; mate.hp = s[4] * mate.max; }
-    const s = [p.x, p.y, p.dead, p.respawn]; this.setHero(p, id); [p.x, p.y, p.dead, p.respawn] = s; if (p.dead) p.hp = 0;
+    if (mate) { const old = p.id, ult = mate.ult; const s = [mate.x, mate.y, mate.dead, mate.respawn, mate.hp / mate.max]; this.setHero(mate, old); mate.ult = ult * .5; [mate.x, mate.y, mate.dead, mate.respawn] = s; mate.hp = s[4] * mate.max; if (HEROES[old].noBot) this.swapBot = mate; }
+    const s = [p.x, p.y, p.dead, p.respawn]; this.setHero(p, id); [p.x, p.y, p.dead, p.respawn] = s; if (p.dead) p.hp = 0; if (this.swapBot) { this.botHero(this.swapBot); this.swapBot = null; }
     return true;
   }
   canSwap(p = this.player) { return p && (p.dead || inRect(p.x, p.y, this.spawnOf(p.team)) || this.phase === 'setup'); }
@@ -177,7 +188,7 @@ class Game {
     this.phase = 'setup'; this.phaseT = this.attract ? 1 : this.escort ? 6 : 5; this.roundT = 0; this.overtime = false; this.otT = 0;
     if (this.escort) { this.cart = { s: 0, ...this.world.at(0), check: false, state: 'idle' }; this.time = 180; this.cartMax = 0; }
     else { const [x, y, r] = this.world.map.point; this.point = { x, y, r, owner: -1, cap: 0, capTeam: -1, pct: [0, 0], open: false, contested: false }; }
-    for (const h of this.heroes) { this.reset(h); this.place(h); }
+    this.heroes = this.heroes.filter(h => !h.summon); for (const h of this.heroes) { this.reset(h); this.place(h); }
     this.ev('round', {});
   }
   spawnOf(team) {
@@ -201,6 +212,7 @@ class Game {
     for (const h of this.heroes) { if (!h.human && !h.dead) botInput(this, h, dt); }
     for (const h of this.heroes) this.tickHero(h, dt);
     this.tickProj(dt); this.tickZones(dt);
+    if (this.heroes.some(h => h.summon && h.dead)) this.heroes = this.heroes.filter(h => !(h.summon && h.dead && (h.gone = (h.gone || 0) + dt) > 1.5)); // 倒された召喚の味方は、少し後に消える
     for (const p of this.world.packs) {
       if (p.t > 0) { p.t -= dt; continue; }
       for (const h of this.heroes) if (!h.dead && h.hp < h.max && dist(h, p) < h.r + 20) { this.healHero(h, p.big ? 250 : 90, null); p.t = p.big ? 15 : 10; this.ev('pack', { x: p.x, y: p.y }); break; }
@@ -278,7 +290,7 @@ class Game {
     if (src && src.buff.rage > 0) dmg *= 1.5; if (src && src.buff.power > 0) dmg *= 1.3; if (h.buff.mark > 0) dmg *= 1.3; if (h.buff.guard > 0 && !o.fall) dmg *= .6;
     const real = Math.min(dmg, h.hp + h.over); const ov = Math.min(h.over, dmg); h.over -= ov; h.hp -= dmg - ov;
     h.lastHit = this.t; h.flash = .12;
-    if (src && src !== h) { h.hurtBy.set(src, this.t); h.lastHurt = src; src.dmg += real; if (src.def) src.ult += real; }
+    if (src && src !== h) { h.hurtBy.set(src, this.t); h.lastHurt = src; (src.owner || src).dmg += real; if (src.def) src.ult += real; }
     this.ev('hurt', { x: h.x, y: h.y, h, src, dmg: real, crit: o.crit });
     if (o.kx !== undefined) { const m = h.def.role === 'tank' ? .6 : 1; h.kx += o.kx * m; h.ky += o.ky * m; }
     if (h.hp <= 0) this.kill(h, src, o);
@@ -286,8 +298,8 @@ class Game {
   }
   kill(h, src, o = {}) {
     if (!src || src === h) { let b = -6; for (const [s, t] of h.hurtBy) if (this.t - t < 6 && t > b) { b = t; src = s; } }
-    h.hp = 0; h.dead = true; h.over = 0; h.d++; h.respawn = this.escort ? (h.team === this.atkTeam ? 6 : 8) : 7; h.killer = src; h.barrier = false; h.act = null; h.beam = null; h.buff = {}; h.fell = !!o.fall; h.draw = 0;
-    if (src && src !== h) { src.k++; src.ult += 60; }
+    h.hp = 0; h.dead = true; h.over = 0; h.d++; h.respawn = this.escort ? (h.team === this.atkTeam ? 6 : 8) : 7; h.killer = src; h.barrier = false; h.act = null; h.beam = null; h.buff = {}; h.fell = !!o.fall; h.draw = 0; h.pT = 0;
+    if (h.summon) h.respawn = 99; if (src && src !== h) { (src.owner || src).k++; src.ult += 60; }
     for (const [s, t] of h.hurtBy) if (s !== src && this.t - t < 6 && s.team !== h.team) s.a++;
     if (src) for (const s of this.heroes) if (s.team === src.team && s !== src && s.healed && this.t - (s.healed.get(src) || -9) < 3) s.a++;
     this.feed.push({ src, h, sid: src && src.id, hid: h.id, t: this.t, fall: o.fall }); if (this.feed.length > 5) this.feed.shift();
@@ -295,7 +307,7 @@ class Game {
   }
   healHero(h, n, src, quiet) {
     if (h.dead) return 0; const real = Math.min(n, h.max - h.hp); if (real <= 0) return 0; h.hp += real; h.healT = .25;
-    if (src) { src.heal += real; src.ult += real; (src.healed || (src.healed = new Map())).set(h, this.t); }
+    if (src) { (src.owner || src).heal += real; src.ult += real; (src.healed || (src.healed = new Map())).set(h, this.t); }
     if (!quiet) this.ev('heal', { h, x: h.x, y: h.y, n: real });
     return real;
   }
@@ -314,6 +326,7 @@ class Game {
   }
   tickProj(dt) {
     for (const p of this.proj) {
+      if (p.near) for (const [e, d] of p.near) if (dist(e, { x: p.ox, y: p.oy }) > d + 10) { p.near.delete(e); p.hit.delete(e); } // 拳が当たった相手は、後ろに下がったときだけ衝撃波にも当たる
       p.life -= dt; p.age += dt; if (p.life <= 0) { if (p.splash) this.boom(p.x, p.y, p.splash, p.dmg, p.src, p.knock); if (p.kind === 'bomb') this.dropBomb(p, null); if (p.end) p.end(p); p.dead = true; continue; }
       if (p.home) { let b = null, bd = .5; for (const h of this.heroes) if (!h.dead && h.team !== p.team && dist(h, p) < 330) { const d = Math.abs(angDiff(Math.atan2(h.y - p.y, h.x - p.x), Math.atan2(p.dy, p.dx))); if (d < bd) { bd = d; b = h; } } if (b) { const c = Math.atan2(p.dy, p.dx), a = c + clamp(angDiff(Math.atan2(b.y - p.y, b.x - p.x), c), -p.home * dt, p.home * dt); p.dx = Math.cos(a); p.dy = Math.sin(a); } }
       if (p.kind === 'meteor') { // 流星: 壁を無視し、触れている間ダメージ
@@ -389,7 +402,7 @@ class Game {
     h.beam = null; h.speedMul = 1; h.hist.push([this.t, h.x, h.y, h.hp]); while (h.hist[0][0] < this.t - 3) h.hist.shift();
 
     if (h.reload > 0) { h.reload -= dt; if (h.reload <= 0) { h.reload = 0; h.ammo = h.def.ammo; } }
-    if (h.stun > 0) { h.barrier = false; h.draw = 0; if (h.act && h.act.type !== 'leap') h.act = null; }
+    if (h.stun > 0) { h.barrier = false; h.draw = 0; h.pT = 0; if (h.act && h.act.type !== 'leap') h.act = null; }
     else if (h.act) this.tickAct(h, dt);
     else {
       if (h.def.ammo && h.ammo < h.def.ammo && !h.reload && (press('reload') || h.ammo <= 0)) { h.reload = h.def.reload; this.ev('reload', { h, x: h.x, y: h.y }); }
@@ -484,6 +497,7 @@ class Game {
 }
 
 // ---- ヒーローごとのアビリティ ----
+const FIST = { reach: 74, r: 17, dmg: 160 }; // ユウジローの拳: 体の中心からの長さ、太さ、直撃の威力
 const KITS = {
   gardo: {
     tick(g, h, dt, I) { h.barrier = I.alt && h.barHp > 0 && h.barOff <= 0; if (h.barrier) h.speedMul = .72; },
@@ -582,6 +596,17 @@ const KITS = {
       if (c.d < 700 && c.target) { I.e = Math.random() < .02; const n = g.enemies(h).filter(e => Math.abs(angDiff(Math.atan2(e.y - h.y, e.x - h.x), h.aim)) < .22 && dist(e, h) < 1000).length; if (n >= 2 || (g.overtime && n)) I.q = true; }
     },
   },
+  yuujiro: {
+    tick(g, h, dt) {
+      if (!(h.pT > 0)) return; h.pT -= dt; const c = Math.cos(h.aim), s = Math.sin(h.aim), R = FIST.r, w = g.cast(h.x, h.y, c, s, FIST.reach, h.team, { noHero: true }), L = w.t; // 拳: 体から先端までの太い線
+      if ((w.k === 'bar' || w.k === 'dome') && !h.pWall) { h.pWall = true; g.absorb(w, FIST.dmg, h); }
+      for (const e of g.enemies(h)) if (!h.pHit.has(e)) { const u = clamp((e.x - h.x) * c + (e.y - h.y) * s, 0, L); if (hyp(e.x - h.x - c * u, e.y - h.y - s * u) < R + e.r) { h.pHit.set(e, dist(e, h)); g.hurt(e, FIST.dmg, h, { crit: true }); g.ev('smack', { src: h, x: lerp(h.x + c * L, e.x, .5), y: lerp(h.y + s * L, e.y, .5) }); } }
+      if (h.pT <= 0) { h.pT = 0; if (!h.pWall) { g.shoot(h, { kind: 'shockwave', x: h.x + c * L, y: h.y + s * L, v: 640, r: 30, dmg: 75, life: .85, pierce: true, near: h.pHit, hit: new Set(h.pHit.keys()) }); g.ev('wave', { x: h.x + c * L, y: h.y + s * L, a: h.aim, r: 90 }); } }
+    },
+    fire(g, h, dt, I) { if (!I.fire || h.fireCd > 0) return; h.fireCd = .55; h.swing = .3; h.pT = .16; h.pHit = new Map(); h.pWall = false; g.smash(h, FIST.reach, .5, FIST.dmg); g.ev('punch', { h, x: h.x, y: h.y }); },
+    e(g, h) { return g.summon(h); },
+    bot() {},
+  },
   minamo: {
     tick(g, h, dt, I) {
       if (I.alt) { let t = h.link && !h.link.dead && dist(h.link, h) < 430 && h.linkOn && g.world.sight(h.x, h.y, h.link.x, h.link.y) ? h.link : null; if (!t) t = g.near(h, g.allies(h).filter(a => g.world.sight(h.x, h.y, a.x, a.y)), 390); h.link = t; h.linkOn = !!t; if (t) { h.beam = t; g.healHero(t, 125 * dt, h, true); } } else h.linkOn = false;
@@ -589,13 +614,13 @@ const KITS = {
     },
     fire(g, h, dt, I) { if (!I.fire || h.beam || !g.ready(h)) return; h.fireCd = .24; h.ammo--; g.shoot(h, { kind: 'water', v: 760, r: 7, dmg: 23, life: .85, home: 2.6, spread: .02 }); g.ev('water', { h, x: h.x, y: h.y }); },
     shift(g, h) { const t = g.near(h, g.allies(h), 720); if (!t || dist(t, h) < 90) return false; const a = Math.atan2(h.y - t.y, h.x - t.x); let x = t.x, y = t.y; for (let i = 0; i < 8; i++) { const b = a + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * .7, X = t.x + Math.cos(b) * 62, Y = t.y + Math.sin(b) * 62; if (!g.bad(h, X, Y)) { x = X; y = Y; break; } } g.leap(h, x, y, .15 + dist(t, h) / 1300); },
-    e(g, h) { const d = g.heroes.filter(a => a.team === h.team && a.dead && !a.fell && a.respawn > 1 && dist(a, h) < 110)[0]; if (!d) return false; h.act = { type: 'revive', t: 1.1, T: 1.1, who: d, noMove: true }; },
+    e(g, h) { const d = g.heroes.filter(a => a.team === h.team && a.dead && !a.summon && !a.fell && a.respawn > 1 && dist(a, h) < 110)[0]; if (!d) return false; h.act = { type: 'revive', t: 1.1, T: 1.1, who: d, noMove: true }; },
     q(g, h) { h.buff.tide = 8; },
     bot(g, h, c) {
       const I = h.input, hurtA = c.heal; if (hurtA && dist(hurtA, h) < 400) { I.alt = true; I.ax = hurtA.x; I.ay = hurtA.y; c.aimed = true; if (h.link && h.link !== hurtA && h.link.hp > h.link.max * .9) I.alt = false; }
       else if (c.target && c.clear && c.d < 560) I.fire = c.on;
       if (hurtA && dist(hurtA, h) > 300 && h.cd.shift <= 0) { I.shift = true; I.ax = hurtA.x; I.ay = hurtA.y; c.aimed = true; }
-      if (h.cd.e <= 0 && g.heroes.some(a => a.team === h.team && a.dead && !a.fell && a.respawn > 1.5 && dist(a, h) < 105)) I.e = true;
+      if (h.cd.e <= 0 && g.heroes.some(a => a.team === h.team && a.dead && !a.summon && !a.fell && a.respawn > 1.5 && dist(a, h) < 105)) I.e = true;
       if (g.allies(h).filter(a => a.hp < a.max * .6 && dist(a, h) < 330).length >= 2) I.q = true;
     },
   },

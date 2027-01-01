@@ -1,7 +1,7 @@
 // オンライン対戦の通信。部屋主の端末がゲームを計算し、参加者は操作を送って結果を受け取る。
 // 画面には触らない。encodeSnap と Mirror は Node だけでも動く。
-const NET_VER = 10, SNAP_HZ = 20, VIEW_DELAY = .11, BTN = ['alt', 'shift', 'e', 'q', 'reload'];
-const WORLD_IDS = Object.keys(MAPS), PHASES = ['setup', 'play', 'end', 'over'], PROJ = ['arrow', 'water', 'note', 'rocket', 'bomb', 'fire', 'meteor', 'hook', 'barrel', 'orb', 'firework', 'ember', 'shock', 'nail', 'disc', 'shuriken', 'seed', 'bud', 'root', 'needle'], ZONES = ['field', 'dome', 'burn', 'tree', 'ward', 'whirl', 'rain', 'turret'], BUFFS = ['slow', 'mark', 'power', 'guard', 'cloak', 'blade', 'haste', 'breath'], CART = ['idle', 'push', 'contested'];
+const NET_VER = 11, SNAP_HZ = 20, VIEW_DELAY = .11, BTN = ['alt', 'shift', 'e', 'q', 'reload'];
+const WORLD_IDS = Object.keys(MAPS), PHASES = ['setup', 'play', 'end', 'over'], PROJ = ['arrow', 'water', 'note', 'rocket', 'bomb', 'fire', 'meteor', 'hook', 'barrel', 'orb', 'firework', 'ember', 'shock', 'nail', 'disc', 'shuriken', 'seed', 'bud', 'root', 'needle', 'shockwave'], ZONES = ['field', 'dome', 'burn', 'tree', 'ward', 'whirl', 'rain', 'turret'], BUFFS = ['slow', 'mark', 'power', 'guard', 'cloak', 'blade', 'haste', 'breath'], CART = ['idle', 'push', 'contested'];
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
 
 function encodeSnap(g, n) { // 1回分の全状態。欠けても次の1回で追いつける
@@ -11,11 +11,11 @@ function encodeSnap(g, n) { // 1回分の全状態。欠けても次の1回で�
     C: g.escort ? [r1(g.cart.s), +g.cart.check, CART.indexOf(g.cart.state), +!!g.cart.back] : 0,
     H: g.heroes.map(h => {
       const a = h.act, b = h.buff, fl = (h.dead && 1) | (h.fell && 2) | (h.stun > .2 && 4) | (h.invuln > 0 && 8) | (h.reveal > 0 && 16) | (b.rage > 0 && 32) | (b.visor > 0 && 64) | (b.tide > 0 && 128) | (b.amp > 0 && 256) | (h.song === 'speed' && 512) | (h.barrier && 1024) | (h.input.fire && 2048) | (h.input.fire && h.fireCd > 0 && 4096) | (h.human && 8192) | (a && 16384);
-      return [h.uid, HERO_IDS.indexOf(h.id), r1(h.x), r1(h.y), Math.round(h.vx), Math.round(h.vy), r2(h.aim), fl, r1(h.hp), Math.round(h.over), Math.round(h.ult), r1(h.ammo), +(h.reload > 0), r1(h.cd.alt), r1(h.cd.shift), r1(h.cd.e), h.charges, r1(h.chT || 0), r2(h.draw), Math.round(h.barHp), r1(h.barOff), r1(Math.max(0, h.respawn)), Math.round(h.sp || 0), Math.round(h.kx), Math.round(h.ky), a && a.type === 'leap' ? r2(a.z) : 0, a && a.type === 'revive' ? [a.who.uid, r2(a.t)] : 0, h.beam ? h.beam.uid : 0, h.id === 'goura' && h.zap ? h.zap.map(e => e.uid) : 0, h.ack || 0, BUFFS.reduce((m, k, i) => m | (b[k] > 0 ? 1 << i : 0), 0)];
+      return [h.uid, HERO_IDS.indexOf(h.id), r1(h.x), r1(h.y), Math.round(h.vx), Math.round(h.vy), r2(h.aim), fl, r1(h.hp), Math.round(h.over), Math.round(h.ult), r1(h.ammo), +(h.reload > 0), r1(h.cd.alt), r1(h.cd.shift), r1(h.cd.e), h.charges, r1(h.chT || 0), r2(h.draw), Math.round(h.barHp), r1(h.barOff), r1(Math.max(0, h.respawn)), Math.round(h.sp || 0), Math.round(h.kx), Math.round(h.ky), a && a.type === 'leap' ? r2(a.z) : 0, a && a.type === 'revive' ? [a.who.uid, r2(a.t)] : 0, h.beam ? h.beam.uid : 0, h.id === 'goura' && h.zap ? h.zap.map(e => e.uid) : 0, h.ack || 0, BUFFS.reduce((m, k, i) => m | (b[k] > 0 ? 1 << i : 0), 0), h.team | (h.summon ? 2 : 0)];
     }),
     J: g.proj.map(p => [p.uid, PROJ.indexOf(p.kind), r1(p.x), r1(p.y), r2(p.dx), r2(p.dy), Math.round(p.v), p.r, p.team, r2(p.age)]),
     Z: g.zones.map(z => [ZONES.indexOf(z.k), r1(z.x), r1(z.y), z.r, Math.round(z.hp || 0), z.max || 0, z.team, r2(z.aim || 0)]), B: g.bombs.map(b => [r1(b.x), r1(b.y)]), K: g.world.packs.map(p => r1(Math.max(0, p.t))),
-    S: n % 10 ? 0 : g.heroes.map(h => [h.k, h.a, h.d, Math.round(h.dmg), Math.round(h.heal), h.name || '']),
+    S: n % 10 ? 0 : g.heroes.filter(h => !h.summon).map(h => [h.k, h.a, h.d, Math.round(h.dmg), Math.round(h.heal), h.name || '']),
   };
 }
 function encodeEvents(list) { return list.map(e => { const o = {}; for (const k in e) { const v = e[k]; o[k] = k === 'h' || k === 'src' ? (v ? v.uid : 0) : typeof v === 'number' ? r2(v) : v; } return o; }); }
@@ -39,7 +39,7 @@ class Mirror extends Game {
   play(e) {
     e = { ...e }; for (const k of ['h', 'src']) if (k in e) e[k] = this.by.get(e[k]) || null; if (e.h === null && e.type !== 'block') return;
     if (e.type === 'hurt') { e.h.flash = .12; if (e.src) e.h.hurtBy.set(e.src, this.t); e.h.lastHit = this.t; }
-    if (e.type === 'swing') e.h.swing = e.h.id === 'tsubame' ? .25 : .3; if (e.type === 'kill') e.h.killer = e.src; if (e.type === 'tracer' && e.h.id === 'tsubame') e.h.side = -(e.h.side || 1);
+    if (e.type === 'punch') e.h.swing = .3; if (e.type === 'swing') e.h.swing = e.h.id === 'tsubame' ? .25 : .3; if (e.type === 'kill') e.h.killer = e.src; if (e.type === 'tracer' && e.h.id === 'tsubame') e.h.side = -(e.h.side || 1);
     this.ev(e.type, e);
   }
   get viewT() { return this.viewAt; }
@@ -66,10 +66,12 @@ class Mirror extends Game {
     this.phase = PHASES[a.ph]; this.phaseT = a.pt; this.overtime = !!a.ot; this.wins = a.wi.map(Number); this.matchWinner = a.mw; this.time = +a.tm;
     if (a.P && this.point) Object.assign(this.point, { owner: a.P[0], cap: +a.P[1], capTeam: a.P[2], pct: [+a.P[3], +a.P[4]], open: !!a.P[5], contested: !!a.P[6] });
     if (a.C && this.cart) { const s = b.C && b.r === a.r ? lerp(a.C[0], b.C[0], f) : a.C[0]; Object.assign(this.cart, { s, check: !!a.C[1], state: CART[a.C[2]], back: !!a.C[3] }, this.world.at(s)); }
+    if (this.heroes.some(h => h.summon && !a.H.some(A => A[0] === h.uid))) { this.heroes = this.heroes.filter(h => !h.summon || a.H.some(A => A[0] === h.uid)); this.by = new Map(this.heroes.map(h => [h.uid, h])); }
+    for (const A of a.H) if (A[31] & 2 && !this.by.has(A[0])) { const h = this.add(HERO_IDS[A[1]], A[31] & 1, false); h.uid = A[0]; h.summon = true; h.name = ''; this.by.set(h.uid, h); } // 召喚された味方
     for (const A of a.H) { const h = this.by.get(A[0]); if (!h) continue; const mine = h === this.player, q = b.H.find(z => z[0] === A[0]) || A, jump = a.r !== b.r || (A[7] & 1) !== (q[7] & 1) || hyp(A[2] - q[2], A[3] - q[3]) > 110; this.fill(h, mine ? L.H.find(z => z[0] === A[0]) || A : A, mine);
       if (!mine) { h.x = jump ? A[2] : lerp(A[2], q[2], f); h.y = jump ? A[3] : lerp(A[3], q[3], f); h.aim = A[6] + angDiff(q[6], A[6]) * Math.min(1, f); h.input.ax = h.x + Math.cos(h.aim) * 200; h.input.ay = h.y + Math.sin(h.aim) * 200; if (h.act && h.act.type === 'leap') h.act.z = lerp(A[25], q[25], f); h.vx = A[4]; h.vy = A[5]; }
       for (const k of ['flash', 'swing']) h[k] = Math.max(0, h[k] - dt); h.moveT += hyp(h.vx, h.vy) * dt; }
-    for (const s of B) if (s.S && !s.used && s.t <= T + .2) { s.used = true; s.S.forEach((v, i) => { const h = this.heroes[i]; if (h) [h.k, h.a, h.d, h.dmg, h.heal, h.name] = [+v[0], +v[1], +v[2], +v[3], +v[4], String(v[5]).slice(0, 12)]; }); }
+    const L0 = this.heroes.filter(h => !h.summon); for (const s of B) if (s.S && !s.used && s.t <= T + .2) { s.used = true; s.S.forEach((v, i) => { const h = L0[i]; if (h) [h.k, h.a, h.d, h.dmg, h.heal, h.name] = [+v[0], +v[1], +v[2], +v[3], +v[4], String(v[5]).slice(0, 12)]; }); }
     const src = b.r === a.r ? b : a, back = src.t - T; this.proj = []; for (const p of src.J) { const age = p[9] - back; if (age < 0) continue; this.proj.push({ uid: p[0], kind: PROJ[p[1]], x: p[2] - p[4] * p[6] * back, y: p[3] - p[5] * p[6] * back, dx: p[4], dy: p[5], r: p[7], team: p[8], age }); }
     this.zones = a.Z.map(z => ({ k: ZONES[z[0]], aim: z[7], x: z[1], y: z[2], r: z[3], hp: z[4], max: z[5], team: z[6] })); this.bombs = a.B.map(([x, y]) => ({ x, y })); a.K.forEach((t, i) => { if (this.world.packs[i]) this.world.packs[i].t = t; });
     while (this.queue.length && this.queue[0][0] <= T) this.play(this.queue.shift()[1]);
@@ -94,9 +96,9 @@ const GUEST_MSG = { // 参加者から受け取ってよいもの。ダメージ
   swap: m => only(m, ['k', 'id']) && isHero(m.id), ping: m => only(m, ['k', 't']) && isNum(m.t, 0, 1e13),
 };
 const okSnap = s => isInt(s.n, 0, 1e9) && isNum(s.t, 0, 1e7) && isInt(s.r, 0, 99) && isInt(s.w, 0, WORLD_IDS.length - 1) && isInt(s.ph, 0, 3) && isNum(s.pt) && isInt(s.ot, 0, 1) && nums(s.wi, 2, 0, 9) && isInt(s.mw, -1, 1) && isNum(s.tm, 0, 9999) && (s.P === 0 || (nums(s.P, 7, -1, 100) && isInt(s.P[0], -1, 1) && isInt(s.P[2], -1, 1))) && (s.C === 0 || (nums(s.C, 4, 0, 1e5) && isInt(s.C[2], 0, 2)))
-  && list(s.H, 10, a => Array.isArray(a) && a.length === 31 && isInt(a[30], 0, 255) && isInt(a[1], 0, HERO_IDS.length - 1) && isInt(a[7], 0, 65535) && a.every((v, i) => i === 26 ? v === 0 || nums(v, 2) : i === 28 ? v === 0 || (Array.isArray(v) && list(v, 10, u => isNum(u))) : isNum(v)))
+  && list(s.H, 10 + MAX_SUMMON * 4, a => Array.isArray(a) && a.length === 32 && isInt(a[31], 0, 3) && isInt(a[30], 0, 255) && isInt(a[1], 0, HERO_IDS.length - 1) && isInt(a[7], 0, 65535) && a.every((v, i) => i === 26 ? v === 0 || nums(v, 2) : i === 28 ? v === 0 || (Array.isArray(v) && list(v, 10, u => isNum(u))) : isNum(v)))
   && list(s.J, 400, a => nums(a, 10) && isInt(a[1], 0, PROJ.length - 1) && isNum(a[7], 0, 200)) && list(s.Z, 60, a => nums(a, 8) && isInt(a[0], 0, ZONES.length - 1) && isInt(a[6], 0, 1) && isNum(a[3], 1, 1000)) && list(s.B, 40, a => nums(a, 2)) && list(s.K, 40, v => isNum(v, 0, 99)) && (s.S === 0 || list(s.S, 10, a => Array.isArray(a) && a.length === 6 && nums(a.slice(0, 5), 5) && typeof a[5] === 'string' && a[5].length <= 24));
-const EV_TYPES = new Set('round go open captured check overtime roundend over ult cast reload kill hurt heal boom quake swing zap bolt tracer wave sonar block break spark blink spawn revive pack splash stick hit bow water note bloom thread'.split(' '));
+const EV_TYPES = new Set('round go open captured check overtime roundend over ult cast reload kill hurt heal boom quake swing zap bolt tracer wave sonar block break spark blink spawn revive pack splash stick hit bow water note bloom thread punch smack summon'.split(' '));
 const okEvents = m => isNum(m.t, 0, 1e7) && list(m.e, 800, e => isObj(e) && EV_TYPES.has(e.type) && Object.entries(e).every(([k, v]) => k === 'h' || k === 'src' ? isInt(v, 0, 1e6) : k === 'team' ? isInt(v, 0, 1) : k === 'r' ? isNum(v, 0, 2000) : typeof v === 'string' ? v.length <= 16 : typeof v === 'boolean' || isNum(v)));
 const okStart = g => isObj(g) && Object.hasOwn(MODES, g.mode) && Object.hasOwn(DIFFS, g.diff) && isInt(g.world, 0, WORLD_IDS.length - 1) && list(g.heroes, 10, a => Array.isArray(a) && a.length === 4 && isInt(a[0], 1, 1e6) && isInt(a[1], 0, HERO_IDS.length - 1) && isInt(a[2], 0, 1) && typeof a[3] === 'string' && a[3].length <= 24) && g.heroes.some(a => a[0] === g.you) && (g.mode === 'control') === !MAPS[WORLD_IDS[g.world]].path;
 const okRoom = m => isObj(m.info) && Object.hasOwn(MODES, m.info.mode) && Object.hasOwn(DIFFS, m.info.diff) && isInt(m.info.max, 2, 10) && typeof m.info.locked === 'boolean' && list(m.players, 10, p => isObj(p) && typeof p.pid === 'string' && p.pid.length <= 8 && typeof p.name === 'string' && p.name.length <= 24 && isInt(p.team, 0, 1) && isHero(p.hero));
