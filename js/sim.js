@@ -145,13 +145,21 @@ class Game {
   botHero(h) { // AIが使わないヒーローなら、同じロールの空いているヒーローに替える
     if (!h.def.noBot) return; const s = [h.x, h.y, h.dead, h.respawn, h.hp / h.max]; this.setHero(h, pick(BOT_IDS.filter(k => HEROES[k].role === h.def.role && !this.heroes.some(q => q.team === h.team && !q.summon && q.id === k)))); [h.x, h.y, h.dead, h.respawn] = s; h.hp = s[4] * h.max;
   }
-  summons(team) { return this.heroes.filter(h => h.summon && h.team === team && !h.dead); }
+  summons(team) { return this.heroes.filter(h => h.summon && !h.ttl && h.team === team && !h.dead); }
+  rally(team) { return this.heroes.reduce((m, h) => h.ttl && h.team === team && !h.dead ? Math.max(m, h.ttl) : m, 0); } // 全員集合の残り秒数
   summon(h) { // 足りない人数だけ、本人のまわりに呼び出す
     const have = this.summons(h.team), ids = have.map(q => q.id); if (have.length >= MAX_SUMMON) return false;
     for (let i = have.length; i < MAX_SUMMON; i++) {
-      const id = pick(BOT_IDS.filter(k => !ids.includes(k))); ids.push(id); const s = this.add(id, h.team, false), a = h.aim + (i - 1) * 1.9 + .5; s.summon = true; s.owner = h; s.aim = h.aim;
-      s.x = h.x; s.y = h.y; [s.x, s.y] = this.blinkTo(s, h.x + Math.cos(a) * 95, h.y + Math.sin(a) * 95); s.invuln = .8; this.ev('summon', { x: s.x, y: s.y, src: h });
+      const id = pick(BOT_IDS.filter(k => !ids.includes(k))); ids.push(id); this.call(h, id, h.aim + (i - 1) * 1.9 + .5, 95);
     }
+  }
+  call(h, id, a, R) { // 召喚の味方を1人、h から角度 a、距離 R の所に出す
+    const s = this.add(id, h.team, false); s.summon = true; s.owner = h; s.aim = h.aim; s.x = h.x; s.y = h.y; [s.x, s.y] = this.blinkTo(s, h.x + Math.cos(a) * R, h.y + Math.sin(a) * R); s.invuln = .8; this.ev('summon', { x: s.x, y: s.y, src: h }); return s;
+  }
+  vanish(h) { h.dead = true; h.hp = 0; h.gone = 9; this.ev('summon', { x: h.x, y: h.y, src: h.owner }); } // 時間切れ。倒されたことにはしない
+  callAll(h) { // 全員集合: 友軍召喚の3人とは別枠
+    for (const q of this.heroes) if (q.ttl && q.team === h.team && !q.dead) this.vanish(q);
+    const ids = [...BOT_IDS].sort(() => Math.random() - .5); for (let i = 0; i < RALLY.n; i++) this.call(h, ids[i], h.aim + (i + .5) / RALLY.n * TAU, i % 2 ? 165 : 100).ttl = RALLY.t;
   }
   add(id, team, human) {
     const h = { uid: this.uid++, team, human, k: 0, d: 0, a: 0, dmg: 0, heal: 0, input: noInput(), prev: noInput(), ult: 0 };
@@ -212,6 +220,7 @@ class Game {
     for (const h of this.heroes) { if (!h.human && !h.dead) botInput(this, h, dt); }
     for (const h of this.heroes) this.tickHero(h, dt);
     this.tickProj(dt); this.tickZones(dt);
+    for (const h of this.heroes) if (h.ttl && !h.dead) { h.ttl -= dt; if (h.ttl <= 0) { h.ttl = .01; this.vanish(h); } }
     if (this.heroes.some(h => h.summon && h.dead)) this.heroes = this.heroes.filter(h => !(h.summon && h.dead && (h.gone = (h.gone || 0) + dt) > 1.5)); // 倒された召喚の味方は、少し後に消える
     for (const p of this.world.packs) {
       if (p.t > 0) { p.t -= dt; continue; }
@@ -605,6 +614,7 @@ const KITS = {
     },
     fire(g, h, dt, I) { if (!I.fire || h.fireCd > 0) return; h.fireCd = .55; h.swing = .3; h.pT = .16; h.pHit = new Map(); h.pWall = false; g.smash(h, FIST.reach, .5, FIST.dmg); g.ev('punch', { h, x: h.x, y: h.y }); },
     e(g, h) { return g.summon(h); },
+    q(g, h) { g.callAll(h); },
     bot() {},
   },
   minamo: {
