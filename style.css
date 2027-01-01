@@ -95,3 +95,4 @@ button:disabled{opacity:.5;cursor:default}#lag{font:700 15px/1 var(--num);backgr
 .mng{margin-top:14px;border-top:2px solid var(--ink);padding-top:10px}.mng h3{margin:0 0 6px;font-size:18px}.mng button{background:var(--ink);color:#fff;font-size:14px}.mng p{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:800;margin-top:6px}
 @media(max-height:500px){#tl{left:8px;top:8px;gap:4px}#map,#map.wide{width:112px}#ultline{font-size:12px}}
 .pt span{white-space:nowrap}
+@media(min-width:861px) and (max-width:1270px) and (min-height:501px){#tl{top:66px}}

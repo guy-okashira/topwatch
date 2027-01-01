@@ -119,7 +119,7 @@ class Renderer {
     for (const p of g.proj) this.shot(c, p, tc(p.team), t);
     for (const b of g.bombs) { const bl = Math.sin(t * 34) > 0; c.fillStyle = bl ? '#fff' : '#ff5a2e'; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.arc(b.x, b.y, 10, 0, 7); c.fill(); c.stroke(); c.globalAlpha = .5; c.strokeStyle = '#ff5a2e'; c.lineWidth = 3; c.beginPath(); c.arc(b.x, b.y, 125, 0, 7); c.stroke(); c.globalAlpha = 1; }
     this.effects(c, g, dt);
-    for (const z of g.zones) if (z.k === 'dome') { const gr = c.createRadialGradient(z.x - 40, z.y - 50, 10, z.x, z.y, z.r); gr.addColorStop(0, 'rgba(255,255,255,.3)'); gr.addColorStop(1, tc(z.team) + '55'); c.fillStyle = gr; c.beginPath(); c.arc(z.x, z.y, z.r, 0, 7); c.fill(); c.lineCap = 'butt'; c.strokeStyle = INK; c.lineWidth = 13; c.stroke(); c.strokeStyle = 'rgba(255,255,255,.22)'; c.lineWidth = 8; c.stroke(); const k = clamp(z.hp / z.max, 0, 1); c.strokeStyle = this.gauge(k, tc(z.team)); c.beginPath(); c.arc(z.x, z.y, z.r, -Math.PI / 2, -Math.PI / 2 + TAU * k); c.stroke(); }
+    for (const z of g.zones) if (z.k === 'dome') { const gr = c.createRadialGradient(z.x - 40, z.y - 50, 10, z.x, z.y, z.r); gr.addColorStop(0, 'rgba(255,255,255,.3)'); gr.addColorStop(1, tc(z.team) + '55'); c.fillStyle = gr; c.beginPath(); c.arc(z.x, z.y, z.r, 0, 7); c.fill(); c.lineCap = 'butt'; c.strokeStyle = INK; c.lineWidth = 13; c.stroke(); c.strokeStyle = 'rgba(255,255,255,.22)'; c.lineWidth = 8; c.stroke(); const mine = me && me.id === 'goura' && z.team === me.team, k = mine ? clamp(z.hp / z.max, 0, 1) : 1; c.strokeStyle = mine ? this.gauge(k, tc(z.team)) : tc(z.team); c.beginPath(); c.arc(z.x, z.y, z.r, -Math.PI / 2, -Math.PI / 2 + TAU * k); c.stroke(); }
     this.walls(c, g.world, x0, y0, x1, y1);
     for (const h of g.heroes) if (me && h.team === me.team && !h.dead && !h.vis) this.silhouette(c, h);
     for (const h of vis) this.bars(c, h, me, tc(h.team));
@@ -173,7 +173,7 @@ class Renderer {
     if (h.flash > 0) { c.globalAlpha = h.flash * 4; c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, 19, 0, 7); c.fill(); } c.restore();
     if (stun) for (let i = 0; i < 3; i++) { const a = t * 5 + i * TAU / 3; c.fillStyle = '#ffcf2e'; c.strokeStyle = INK; c.lineWidth = 1.5; c.beginPath(); for (let k = 0; k < 10; k++) { const R = k % 2 ? 3 : 7, b = k / 10 * TAU; c.lineTo(h.x + Math.cos(a) * 26 + Math.cos(b) * R, h.y + Math.sin(a) * 15 - 8 + Math.sin(b) * R); } c.closePath(); c.fill(); c.stroke(); }
     if (h.over > 1) { c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 3; c.beginPath(); c.arc(h.x, h.y, h.r + 12, 0, 7); c.stroke(); c.fillStyle = 'rgba(190,232,255,.25)'; c.fill(); }
-    if (h.barrier) this.shield(c, g, h, col); else h.barLag = h.barHp / 1100;
+    if (h.barrier) this.shield(c, g, h, col, h === me); else h.barLag = h.barHp / 1100;
     if (h.act && h.act.type === 'revive') { const a = h.act; c.strokeStyle = '#ffe27a'; c.lineWidth = 7; c.beginPath(); c.arc(a.who.x, a.who.y, 34, -1.57, -1.57 + TAU * (1 - a.t / a.T)); c.stroke(); }
   }
   silhouette(c, h) { // 建物の向こうの味方。形だけを1色で描く
@@ -183,12 +183,12 @@ class Renderer {
     q.fillStyle = TC[0]; q.fillRect(0, 0, n, n); c.drawImage(o, h.x - n / 4, h.y - n / 4, n / 2, n / 2); c.globalAlpha = 1;
   }
   gauge(k, col) { return k > .5 ? col : k > .25 ? '#ffb01f' : '#ff3b30'; }
-  shield(c, g, h, col) { // 盾。中のゲージが残りHPで、空になると壊れる
+  shield(c, g, h, col, mine) { // 盾。残りHPのゲージは使っている本人にだけ見せる
     const q = g.barSeg(h), k = clamp(h.barHp / 1100, 0, 1), a = h.aim, mx = (q.x1 + q.x2) / 2 + Math.cos(a) * 26, my = (q.y1 + q.y2) / 2 + Math.sin(a) * 26;
     const at = t => [(1 - t) ** 2 * q.x1 + 2 * t * (1 - t) * mx + t * t * q.x2, (1 - t) ** 2 * q.y1 + 2 * t * (1 - t) * my + t * t * q.y2];
     const arc = (t0, t1, w, f) => { if (t1 - t0 < .002) return; c.beginPath(); for (let i = 0; i <= 16; i++) c.lineTo(...at(lerp(t0, t1, i / 16))); c.lineWidth = w; c.strokeStyle = f; c.stroke(); };
     h.barLag = Math.max(k, (h.barLag ?? k) - (this.dt || 0) * .35);
-    c.save(); c.lineJoin = 'round'; c.lineCap = 'round'; arc(0, 1, 25, col); arc(0, 1, 20, INK); c.lineCap = 'butt'; arc(0, 1, 14, '#45606a'); arc(k, h.barLag, 14, '#fff'); arc(0, k, 14, this.gauge(k, '#7fd6ff'));
+    c.save(); c.lineJoin = 'round'; c.lineCap = 'round'; arc(0, 1, 25, col); arc(0, 1, 20, INK); if (!mine) { arc(0, 1, 14, '#d9f1ff'); c.restore(); return; } c.lineCap = 'butt'; arc(0, 1, 14, '#45606a'); arc(k, h.barLag, 14, '#fff'); arc(0, k, 14, this.gauge(k, '#7fd6ff'));
     c.strokeStyle = INK; c.lineWidth = 2; for (let i = 1; i < 10; i++) { const [x, y] = at(i / 10), [x2, y2] = at(i / 10 + .01), l = hyp(x2 - x, y2 - y), nx = -(y2 - y) / l * 7, ny = (x2 - x) / l * 7; c.beginPath(); c.moveTo(x - nx, y - ny); c.lineTo(x + nx, y + ny); c.stroke(); }
     c.restore();
   }
