@@ -50,7 +50,11 @@ class Renderer {
     const P = (n, x, y, o) => { for (let i = 0; i < n; i++) { const a = o.a !== undefined ? o.a + rnd(-o.w, o.w) : rnd(TAU), v = rnd(.3, 1) * o.v; this.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0, T: o.T * rnd(.6, 1.2), s: o.s * rnd(.5, 1.2), f: Array.isArray(o.f) ? pick(o.f) : o.f, g: o.grow || 0 }); } };
     const F = (o, T) => this.fx.push({ t: 0, T, ...o });
     switch (e.type) {
-      case 'tracer': { const a = Math.atan2(e.y2 - e.y, e.x2 - e.x), s = e.h.side || 0, ox = Math.cos(a) * 34 - Math.sin(a) * s * 9, oy = Math.sin(a) * 34 + Math.cos(a) * s * 9; F({ k: 'line', x: e.x + ox, y: e.y + oy, x2: e.x2, y2: e.y2, w: e.thin ? 2 : 3, f: e.thin ? '#fff3b8' : '#ffe08a' }, .07); F({ k: 'flash', x: e.x + ox, y: e.y + oy, r: e.thin ? 9 : 13 }, .05); P(2, e.x2, e.y2, { v: 120, T: .2, s: 3, f: '#ffd98a' }); break; }
+      case 'tracer': { const a = Math.atan2(e.y2 - e.y, e.x2 - e.x), s = e.h.side || 0, ox = Math.cos(a) * 34 - Math.sin(a) * s * 9, oy = Math.sin(a) * 34 + Math.cos(a) * s * 9; F({ k: 'line', x: e.x + ox, y: e.y + oy, x2: e.x2, y2: e.y2, w: e.kind ? 8 : e.thin ? 2 : 3, f: e.kind ? '#ffd9a0' : e.thin ? '#fff3b8' : '#ffe08a' }, e.kind ? .32 : .07); F({ k: 'flash', x: e.x + ox, y: e.y + oy, r: e.thin ? 9 : 13 }, .05); P(2, e.x2, e.y2, { v: 120, T: .2, s: 3, f: '#ffd98a' }); break; }
+      case 'prism': F({ k: 'line', x: e.x, y: e.y, x2: e.x2, y2: e.y2, w: 22, f: '#3f6bff' }, .5); F({ k: 'line', x: e.x, y: e.y, x2: e.x2, y2: e.y2, w: 12, f: '#57e6ff' }, .5); F({ k: 'line', x: e.x, y: e.y, x2: e.x2, y2: e.y2, w: 5, f: '#fff' }, .5); F({ k: 'flash', x: e.x2, y: e.y2, r: 24 }, .15); P(9, e.x2, e.y2, { v: 320, T: .4, s: 6, f: ['#57e6ff', '#fff', '#3f6bff'] }); if (me && dist(me, e) < 600) this.shake = Math.min(10, this.shake + 2); break;
+      case 'lock': if (e.src === me || e.h === me) F({ k: 'ring', x: e.h.x, y: e.h.y, r: 70, f: '#ff3b30' }, .35); break;
+      case 'nuke': F({ k: 'nuke', x: e.x, y: e.y, r: e.r }, 1.5); F({ k: 'ring', x: e.x, y: e.y, r: e.r * 1.5, f: '#fff' }, .7); F({ k: 'ring', x: e.x, y: e.y, r: e.r, f: '#ff7a2e' }, 1); P(90, e.x, e.y, { v: e.r * 4, T: 1.3, s: 22, f: ['#ffb01f', '#ff5a2e', '#fff3c9', '#6a4b43', '#4a3a40'] }); if (me) this.shake = Math.max(this.shake, dist(me, e) < 1300 ? 26 : 10); break;
+      case 'snare': F({ k: 'ring', x: e.x, y: e.y, r: 90, f: '#ffcf2e' }, .5); P(16, e.x, e.y, { v: 300, T: .5, s: 6, f: ['#ffcf2e', '#fff', '#b9793f'] }); break;
       case 'bolt': F({ k: 'zig', x: e.x, y: e.y, x2: e.x2, y2: e.y2, w: 6 }, .22); P(10, e.x2, e.y2, { v: 260, T: .35, s: 5, f: ['#ffe27a', '#fff'] }); break;
       case 'hurt': if (e.h.reveal > 0 || this.seen(g, e.h, me)) P(e.dmg > 40 ? 9 : 2, e.x, e.y, { v: 210, T: .3, s: 4, f: ['#fff', TEAM_SOFT[e.h.team]] });
         if (me && e.src === me && e.h !== me) { const n = this.nums.find(q => q.h === e.h && q.t < .28 && !q.heal); if (n) { n.v += e.dmg; n.t = Math.min(n.t, .1); n.crit = n.crit || e.crit; } else this.nums.push({ h: e.h, x: e.x + rnd(-14, 14), y: e.y - 30, v: e.dmg, t: 0, crit: e.crit }); }
@@ -78,7 +82,7 @@ class Renderer {
   }
   seen(g, h, me) { return !me || h === me || h.vis; }
   inSight(g, me, h) { // 自分の目から体の一部でも見えるか
-    if (h.team !== me.team && g.hidden(h, me)) return false; const d = dist(h, me); if (d > 1150) return false; if (d < 1) return true; const k = h.r * .75 / d, px = -(h.y - me.y) * k, py = (h.x - me.x) * k;
+    if (h.team !== me.team && g.hidden(h, me)) return false; const d = dist(h, me); if (d > (me.buff.scope > 0 ? 1700 : 1150)) return false; if (d < 1) return true; const k = h.r * .75 / d, px = -(h.y - me.y) * k, py = (h.x - me.x) * k;
     return [0, 1, -1].some(s => g.world.sight(me.x, me.y, h.x + px * s, h.y + py * s));
   }
 
@@ -87,6 +91,7 @@ class Renderer {
     const t = g.t, focus = me || g.heroes.find(h => h === this.follow && !h.dead) || (this.follow = pick(g.heroes.filter(h => !h.dead)) || g.heroes[0]);
     // カメラ
     let tx = focus.x, ty = focus.y; if (me && aim && !me.dead) { tx += clamp((aim[0] - W / 2) / cam.s * .2, -130, 130); ty += clamp((aim[1] - H / 2) / cam.s * .2, -95, 95); }
+    if (me && me.buff.scope > 0 && !me.dead) { const u = aim ? clamp(aim[0] / W * 2 - 1, -1, 1) : Math.cos(me.aim) * .8, v = aim ? clamp(aim[1] / H * 2 - 1, -1, 1) : Math.sin(me.aim) * .8; tx = me.x + u * 600; ty = me.y + v * 520; } // 照準モード: カメラを狙う先へ寄せる
     if (me && me.dead && me.killer && !me.killer.dead) { tx = lerp(me.x, me.killer.x, .5); ty = lerp(me.y, me.killer.y, .5); }
     cam.s = this.base * (this.zoom || 1); if (!me && this.offX) tx -= this.offX / cam.s;
     if (hyp(tx - cam.x, ty - cam.y) > 1100) { cam.x = tx; cam.y = ty; } const f = 1 - Math.exp(-(me ? 11 : 2.2) * dt); cam.x += (tx - cam.x) * f; cam.y += (ty - cam.y) * f;
@@ -118,7 +123,7 @@ class Renderer {
     if (g.cart) this.cartArt(c, g, tc(g.atkTeam), t);
     // ヒーロー(下から順に、自分を最後に)
     const vis = g.heroes.filter(h => !h.dead && h.vis).sort((a, b) => (a === me) - (b === me));
-    for (const h of vis) this.beams(c, g, h, t);
+    this.me = me; for (const h of vis) this.beams(c, g, h, t);
     for (const h of vis) this.hero(c, g, h, me, tc(h.team), t);
     // 弾
     for (const p of g.proj) this.shot(c, p, tc(p.team), t);
@@ -130,7 +135,7 @@ class Renderer {
     for (const h of vis) this.bars(c, h, me, tc(h.team));
     for (const n of this.nums) { n.t += dt; const u = n.t / .8; if (u > 1) continue; c.globalAlpha = 1 - u * u; c.font = `italic 800 ${(n.crit ? 30 : 23) * (1 + Math.max(0, .12 - n.t) * 4)}px "Saira Condensed",sans-serif`; c.textAlign = 'center'; c.lineWidth = 5; c.strokeStyle = INK; c.lineJoin = 'round'; const y = n.y - u * 34; c.strokeText(Math.round(n.v), n.x, y); c.fillStyle = n.crit ? '#ffcf2e' : '#fff'; c.fillText(Math.round(n.v), n.x, y); } c.globalAlpha = 1; this.nums = this.nums.filter(n => n.t < .8);
     c.setTransform(this.d, 0, 0, this.d, 0, 0);
-    if (me) this.pointers(c, g, me, tc);
+    if (me) { this.locks(c, g, me, aim); this.pointers(c, g, me, tc); }
   }
   shade(c, g, me, x0, y0, x1, y1) { // 自分から見えない所を暗くする
     if (!me) return; const px = me.x, py = me.y, far = 3000; c.beginPath();
@@ -161,6 +166,12 @@ class Renderer {
     c.save(); c.translate(q.x, q.y); c.rotate(q.ang); c.translate(-13, 0); c.rotate(t * (q.state === 'push' ? 3 : .6)); c.fillStyle = '#fff'; for (let i = 0; i < 3; i++) { c.rotate(TAU / 3); c.beginPath(); c.ellipse(8, 0, 6, 3, 0, 0, 7); c.fill(); } c.restore();
   }
   beams(c, g, h, t) {
+    const ca = Math.cos(h.aim), sa = Math.sin(h.aim), line = (S, w, f) => { c.lineCap = c.lineJoin = 'round'; c.beginPath(); c.moveTo(S[0][0] + ca * 30, S[0][1] + sa * 30); for (const q of S) c.lineTo(q[2], q[3]); c.strokeStyle = f; c.lineWidth = w; c.stroke(); };
+    if (h.id === 'misago' && h.buff.scope > 0) { const q = g.cast(h.x, h.y, ca, sa, 1700, h.team); c.save(); c.globalAlpha = .25 + .5 * h.draw; line([[h.x, h.y, q.x, q.y]], 1.5 + 2 * h.draw, '#ff7a2e'); c.restore(); }
+    if (h.id === 'ruri') {
+      if (h.input.fire && h.fireCd > 0 && !h.reload && h.ammo > 0) { const k = h.buff.prism > 0, q = k ? null : g.cast(h.x, h.y, ca, sa, 560, h.team, { r: 4 }), S = k ? g.rays(h.x, h.y, h.aim, h.team, 1900, 5).segs : [[h.x, h.y, q.x, q.y]], w = (k ? 1.8 : 1) * (1 + .15 * Math.sin(t * 50)); line(S, 11 * w, 'rgba(63,107,255,.45)'); line(S, 6 * w, '#57e6ff'); line(S, 2.4 * w, '#fff'); const e = S[S.length - 1]; if (Math.random() < .6) this.parts.push({ x: e[2], y: e[3], vx: rnd(-150, 150), vy: rnd(-150, 150), t: 0, T: .25, s: 5, f: '#a8f2ff', g: 0 }); }
+      else if (h === this.me && h.chT >= 100) { c.setLineDash([3, 13]); line(g.rays(h.x, h.y, h.aim, h.team, 2400, 6).segs, 3, 'rgba(87,230,255,.75)'); c.setLineDash([]); } // 満タンのとき、はね返る道筋を本人にだけ見せる
+    }
     if (h.beam) { const b = h.beam, dx = b.x - h.x, dy = b.y - h.y, mx = h.x + Math.cos(h.aim) * 120, my = h.y + Math.sin(h.aim) * 120; for (const [w, f] of [[13, 'rgba(79,216,234,.45)'], [5, '#eafdff']]) { c.beginPath(); c.moveTo(h.x + Math.cos(h.aim) * 30, h.y + Math.sin(h.aim) * 30); c.quadraticCurveTo(lerp(mx, h.x + dx / 2, .6), lerp(my, h.y + dy / 2, .6) + Math.sin(t * 9) * 6, b.x, b.y); c.strokeStyle = f; c.lineWidth = w + Math.sin(t * 20); c.stroke(); } }
     if (h.zap && h.input.fire) { const list = h.zap.length ? h.zap.map(e => [e.x, e.y]) : [0, 1].map(() => { const a = h.aim + rnd(-.5, .5), d = rnd(90, 190); return [h.x + Math.cos(a) * d, h.y + Math.sin(a) * d]; }); for (const p of list) this.zig(c, h.x + Math.cos(h.aim) * 26, h.y + Math.sin(h.aim) * 26, p[0], p[1], 4); } h.zap = h.input.fire ? h.zap : null;
     if (h.id === 'kohaku') { const k = h.song === 'heal' ? '255,207,46' : '60,207,110', p = (t * .8) % 1; c.fillStyle = `rgba(${k},.05)`; c.beginPath(); c.arc(h.x, h.y, 290, 0, 7); c.fill(); c.strokeStyle = `rgba(${k},${(h.buff.amp > 0 ? .8 : .3) * (1 - p)})`; c.lineWidth = h.buff.amp > 0 ? 6 : 2; c.beginPath(); c.arc(h.x, h.y, 290 * p, 0, 7); c.stroke(); }
@@ -172,13 +183,13 @@ class Renderer {
     c.fillStyle = 'rgba(70,35,55,.32)'; c.beginPath(); c.ellipse(h.x + 5 + z * 40, h.y + 7 + z * 55, h.r * 1.02, h.r * .96, 0, 0, 7); c.fill();
     c.strokeStyle = col; c.lineWidth = h === me ? 4 : 3; c.globalAlpha = .95; c.beginPath(); c.arc(h.x, h.y, h.r + 7, 0, 7); c.stroke(); c.globalAlpha = 1;
     if (h === me) { c.fillStyle = '#fff'; c.save(); c.translate(h.x, h.y); c.rotate(h.aim); c.beginPath(); c.moveTo(h.r + 19, 0); c.lineTo(h.r + 10, -6); c.lineTo(h.r + 10, 6); c.fill(); c.restore(); }
-    if (h.buff.rage > 0 || h.buff.visor > 0 || h.buff.tide > 0 || h.buff.blade > 0) this.aura(c, h, t); this.status(c, h, t); if (h.buff.rage > 0 || h.buff.visor > 0) { c.fillStyle = h.buff.rage > 0 ? 'rgba(255,226,122,.45)' : 'rgba(255,122,46,.35)'; c.beginPath(); c.arc(h.x, h.y, h.r + 15 + Math.sin(t * 20) * 3, 0, 7); c.fill(); }
+    if (h.buff.rage > 0 || h.buff.visor > 0 || h.buff.tide > 0 || h.buff.blade > 0 || h.buff.eagle > 0 || h.buff.prism > 0) this.aura(c, h, t); this.status(c, h, t); if (h.buff.rage > 0 || h.buff.visor > 0) { c.fillStyle = h.buff.rage > 0 ? 'rgba(255,226,122,.45)' : 'rgba(255,122,46,.35)'; c.beginPath(); c.arc(h.x, h.y, h.r + 15 + Math.sin(t * 20) * 3, 0, 7); c.fill(); }
     const stun = h.stun > .2; c.save(); c.translate(h.x, h.y - z * 30); c.scale(s, s); c.rotate(h.aim + (stun ? Math.sin(t * 5) * .5 : 0)); if (h.invuln > 0) c.globalAlpha = .6; if (h.buff.cloak > 0) c.globalAlpha = .38;
     drawHero(c, h.id, { team: col === TEAM[0] ? 0 : 1, move: h.moveT, walk: clamp(hyp(h.vx, h.vy) / 150, 0, 1), fire: h.input.fire && h.fireCd > 0 && h.def.ammo, t, swing: h.swing / .3, draw: h.draw, barrier: h.barrier, rage: h.buff.rage > 0, blade: h.buff.blade > 0, song: h.song });
     if (h.flash > 0) { c.globalAlpha = h.flash * 4; c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, 19, 0, 7); c.fill(); } c.restore();
     if (stun) for (let i = 0; i < 3; i++) { const a = t * 5 + i * TAU / 3; c.fillStyle = '#ffcf2e'; c.strokeStyle = INK; c.lineWidth = 1.5; c.beginPath(); for (let k = 0; k < 10; k++) { const R = k % 2 ? 3 : 7, b = k / 10 * TAU; c.lineTo(h.x + Math.cos(a) * 26 + Math.cos(b) * R, h.y + Math.sin(a) * 15 - 8 + Math.sin(b) * R); } c.closePath(); c.fill(); c.stroke(); }
     if (h.over > 1) { c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 3; c.beginPath(); c.arc(h.x, h.y, h.r + 12, 0, 7); c.stroke(); c.fillStyle = 'rgba(190,232,255,.25)'; c.fill(); }
-    if (h.barrier) this.shield(c, g, h, col, h === me); else h.barLag = h.barHp / 1100;
+    if (h.barrier) this.shield(c, g, h, col, h === me); else h.barLag = h.barHp / (h.def.bar || 1100);
     if (h.act && h.act.type === 'revive') { const a = h.act; c.strokeStyle = '#ffe27a'; c.lineWidth = 7; c.beginPath(); c.arc(a.who.x, a.who.y, 34, -1.57, -1.57 + TAU * (1 - a.t / a.T)); c.stroke(); }
   }
   status(c, h, t) { // 付いている効果: 鈍足=青い輪、しるし=赤い的、攻撃上昇=金の矢じり、守り=白い六角、速度上昇=風
@@ -197,6 +208,11 @@ class Renderer {
     else if (z.k === 'ward') { ring(z.r, 'rgba(255,214,120,.2)', col, 7); c.save(); c.translate(z.x, z.y); c.rotate(t * .25); c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 3; for (const k of [0, 1]) { c.beginPath(); for (let i = 0; i < 4; i++) { const a = (i / 4 + k / 8) * TAU; c.lineTo(Math.cos(a) * z.r * .94, Math.sin(a) * z.r * .94); } c.closePath(); c.stroke(); } for (let i = 0; i < 8; i++) { const a = i / 8 * TAU, x = Math.cos(a) * z.r * .94, y = Math.sin(a) * z.r * .94; c.fillStyle = '#ff7a3a'; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); c.stroke(); c.fillStyle = '#ffe9a0'; c.beginPath(); c.arc(x, y, 5, 0, 7); c.fill(); } c.restore(); }
     else if (z.k === 'whirl') { ring(z.r, 'rgba(20,110,150,.5)', col, 6); c.save(); c.translate(z.x, z.y); c.lineCap = 'round'; for (let k = 0; k < 4; k++) { c.beginPath(); for (let i = 0; i <= 22; i++) { const u = i / 22, a = -t * 5 + k * TAU / 4 + u * 4.4; c.lineTo(Math.cos(a) * z.r * u * .95, Math.sin(a) * z.r * u * .95); } c.strokeStyle = k % 2 ? 'rgba(255,255,255,.75)' : 'rgba(127,227,240,.8)'; c.lineWidth = 9; c.stroke(); } c.restore(); ring(18, '#0d3640'); }
     else if (z.k === 'rain') { ring(z.r, 'rgba(194,71,168,.16)', col, 6); c.setLineDash([16, 14]); c.lineDashOffset = -t * 60; ring(z.r - 14, null, '#fff', 3); c.setLineDash([]); }
+    else if (z.k === 'nuke') { // 着弾までの予告。中央ほど濃い
+      const k = 1 - clamp(z.hp / 100, 0, 1), g = c.createRadialGradient(z.x, z.y, 0, z.x, z.y, z.r); g.addColorStop(0, 'rgba(255,60,30,.75)'); g.addColorStop(.45, 'rgba(255,130,30,.4)'); g.addColorStop(1, 'rgba(255,200,60,.14)'); ring(z.r, g, col, 8); for (const u of [.35, .7]) ring(z.r * u, null, 'rgba(255,255,255,.55)', 3); c.setLineDash([26, 18]); c.lineDashOffset = -t * 90; ring(z.r - 14, null, '#ffcf2e', 5); c.setLineDash([]); ring(Math.max(6, z.r * (1 - k)), null, '#fff', 7);
+      c.save(); c.translate(z.x, z.y); for (let i = 0; i < 3; i++) { c.fillStyle = INK; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 52, i * TAU / 3 + .5, i * TAU / 3 + 1.55); c.fill(); } c.restore(); ring(15, '#ffcf2e', INK, 4);
+    }
+    else if (z.k === 'trap') { const own = !this.me || z.team === this.me.team; c.save(); c.globalAlpha = own ? 1 : .55; c.translate(z.x, z.y); c.strokeStyle = INK; c.lineWidth = 6; c.beginPath(); c.arc(0, 0, 17, 0, 7); c.stroke(); c.strokeStyle = col; c.lineWidth = 3; c.stroke(); c.fillStyle = '#dfe7ea'; c.strokeStyle = INK; c.lineWidth = 1.5; for (let i = 0; i < 10; i++) { c.rotate(TAU / 10); c.beginPath(); c.moveTo(15, -4); c.lineTo(7, 0); c.lineTo(15, 4); c.closePath(); c.fill(); c.stroke(); } c.restore(); ring(4, '#ffcf2e', INK, 1.5); if (own) ring(z.r, null, 'rgba(255,255,255,.5)', 1.5); }
     else if (z.k === 'turret') {
       c.fillStyle = 'rgba(60,40,50,.3)'; c.beginPath(); c.arc(z.x + 5, z.y + 7, 20, 0, 7); c.fill(); c.save(); c.translate(z.x, z.y); c.strokeStyle = INK; c.lineWidth = 5; for (let i = 0; i < 3; i++) { const a = i * TAU / 3 + .5; c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(a) * 22, Math.sin(a) * 22); c.stroke(); } c.lineWidth = 2; c.fillStyle = col; c.beginPath(); c.arc(0, 0, 15, 0, 7); c.fill(); c.stroke(); c.rotate(z.aim); c.fillStyle = '#7b8288'; c.fillRect(4, -7, 20, 5); c.strokeRect(4, -7, 20, 5); c.fillRect(4, 2, 20, 5); c.strokeRect(4, 2, 20, 5); c.fillStyle = '#d9a23a'; c.beginPath(); c.arc(0, 0, 9, 0, 7); c.fill(); c.stroke(); c.restore();
       c.fillStyle = 'rgba(14,40,48,.8)'; c.fillRect(z.x - 20, z.y - 35, 40, 7); c.fillStyle = col; c.fillRect(z.x - 18, z.y - 33, 36 * clamp(z.hp / z.max, 0, 1), 3);
@@ -214,7 +230,7 @@ class Renderer {
   }
   gauge(k, col) { return k > .5 ? col : k > .25 ? '#ffb01f' : '#ff3b30'; }
   shield(c, g, h, col, mine) { // 盾。残りHPのゲージは使っている本人にだけ見せる
-    const q = g.barSeg(h), k = clamp(h.barHp / 1100, 0, 1), a = h.aim, mx = (q.x1 + q.x2) / 2 + Math.cos(a) * 26, my = (q.y1 + q.y2) / 2 + Math.sin(a) * 26;
+    const q = g.barSeg(h), k = clamp(h.barHp / (h.def.bar || 1100), 0, 1), a = h.aim, mx = (q.x1 + q.x2) / 2 + Math.cos(a) * 26, my = (q.y1 + q.y2) / 2 + Math.sin(a) * 26;
     const at = t => [(1 - t) ** 2 * q.x1 + 2 * t * (1 - t) * mx + t * t * q.x2, (1 - t) ** 2 * q.y1 + 2 * t * (1 - t) * my + t * t * q.y2];
     const arc = (t0, t1, w, f) => { if (t1 - t0 < .002) return; c.beginPath(); for (let i = 0; i <= 16; i++) c.lineTo(...at(lerp(t0, t1, i / 16))); c.lineWidth = w; c.strokeStyle = f; c.stroke(); };
     h.barLag = Math.max(k, (h.barLag ?? k) - (this.dt || 0) * .35);
@@ -241,7 +257,7 @@ class Renderer {
     const ally = !me || h.team === me.team, w = h.def.role === 'tank' ? 76 : 56, x = h.x - w / 2, y = h.y - h.r - 27, tot = Math.max(h.max, h.hp + h.over); if (h === me) return;
     c.fillStyle = 'rgba(14,40,48,.8)'; c.fillRect(x - 2, y - 2, w + 4, 11); c.fillStyle = ally ? (h.hp < h.max * .4 ? '#ffb01f' : '#fff') : '#ff4b45'; c.fillRect(x, y, w * h.hp / tot, 7); if (h.over > 0) { c.fillStyle = '#6fd0ff'; c.fillRect(x + w * h.hp / tot, y, w * h.over / tot, 7); }
     c.fillStyle = 'rgba(14,40,48,.55)'; for (let k = 50; k < tot; k += 50) c.fillRect(x + w * k / tot, y, 1.2, 7);
-    c.font = '800 13px "M PLUS 1p",sans-serif'; c.textAlign = 'center'; c.lineWidth = 3.5; c.strokeStyle = 'rgba(14,40,48,.85)'; c.lineJoin = 'round'; const nm = (h.summon ? '召喚 ' : '') + (h.name || h.def.name); c.strokeText(nm, h.x, y - 6); c.fillStyle = ally ? '#dff1ff' : '#ffd9d3'; c.fillText(nm, h.x, y - 6);
+    c.font = '800 13px "M PLUS 1p",sans-serif'; c.textAlign = 'center'; c.lineWidth = 3.5; c.strokeStyle = 'rgba(14,40,48,.85)'; c.lineJoin = 'round'; const nm = h.def.minion ? `部下 ${Math.ceil(h.ttl)}秒` : (h.summon ? '召喚 ' : '') + (h.name || h.def.name); c.strokeText(nm, h.x, y - 6); c.fillStyle = ally ? '#dff1ff' : '#ffd9d3'; c.fillText(nm, h.x, y - 6);
   }
   shot(c, p, col, t) {
     if (p.age < .02) return; c.save(); c.translate(p.x, p.y); c.rotate(Math.atan2(p.dy, p.dx)); const B = (x, y, a, b, f) => { c.fillStyle = f; c.beginPath(); c.ellipse(x, y, a, b, 0, 0, 7); c.fill(); };
@@ -264,6 +280,7 @@ class Renderer {
     else if (p.kind === 'bud') { B(-8, 0, 13, 6, 'rgba(255,157,189,.5)'); B(0, 0, 10, 9, INK); B(0, 0, 8.4, 7.4, '#ff9dbd'); B(-5, 0, 4, 6, '#6fb84a'); }
     else if (p.kind === 'root') { c.strokeStyle = INK; c.lineWidth = 9; c.lineCap = 'round'; for (const [w, f] of [[9, INK], [5, '#8a5a33']]) { c.lineWidth = w; c.strokeStyle = f; for (const s of [-1, 1]) { c.beginPath(); for (let i = 0; i <= 8; i++) c.lineTo(8 - i * 5, Math.sin(i * .9 + t * 20) * 7 * s); c.stroke(); } } B(8, 0, 7, 7, '#6fb84a'); }
     else if (p.kind === 'needle') { c.strokeStyle = '#ff2e63'; c.lineWidth = 3; c.beginPath(); c.moveTo(-44, Math.sin(t * 20) * 5); c.quadraticCurveTo(-24, -6, -12, 0); c.stroke(); c.strokeStyle = INK; c.lineWidth = 6; c.beginPath(); c.moveTo(-14, 0); c.lineTo(14, 0); c.stroke(); c.strokeStyle = '#ffe3a8'; c.lineWidth = 3; c.stroke(); }
+    else if (p.kind === 'missile') { B(-15, 0, 13 + rnd(7), 4, '#ffb01f'); B(-10, 0, 7, 2.6, '#fff3c9'); c.fillStyle = '#3d3a4a'; c.strokeStyle = INK; c.lineWidth = 1.5; c.beginPath(); c.moveTo(-9, -7); c.lineTo(-3, 0); c.lineTo(-9, 7); c.closePath(); c.fill(); c.stroke(); B(0, 0, 10, 4.6, INK); B(0, 0, 8.6, 3.3, '#f5f2ea'); B(5, 0, 4, 3, '#e5383b'); if (Math.random() < .5) this.parts.push({ x: p.x, y: p.y, vx: rnd(-20, 20), vy: rnd(-20, 20), t: 0, T: .35, s: 6, f: pick(['#fff', '#d8d8de']), g: 0 }); }
     else if (p.kind === 'shockwave') { const k = Math.min(1, p.age * 6); for (const [w, f, o] of [[17, INK, 0], [11, '#ffb01f', 0], [5, '#fff', 0], [5, 'rgba(255,255,255,.55)', -16], [4, 'rgba(255,255,255,.3)', -29]]) { c.strokeStyle = f; c.lineWidth = w; c.lineCap = 'round'; c.beginPath(); c.arc(o - 22, 0, 34, -.95 * k, .95 * k); c.stroke(); } }
     else if (p.kind === 'meteor') { B(-110, 0, 170, 58, 'rgba(60,143,124,.3)'); B(-60, 0, 130, 76, 'rgba(79,216,190,.45)'); B(0, 0, p.r, p.r, 'rgba(155,240,215,.75)'); B(6, 0, p.r * .66, p.r * .66, '#eafff6'); c.rotate(t * 5); c.fillStyle = '#ffcf2e'; c.beginPath(); for (let k = 0; k < 10; k++) { const R = k % 2 ? 20 : 48, a = k / 10 * TAU; c.lineTo(Math.cos(a) * R, Math.sin(a) * R); } c.fill(); for (let i = 0; i < 2; i++) this.parts.push({ x: p.x + rnd(-60, 60), y: p.y + rnd(-60, 60), vx: 0, vy: 0, t: 0, T: .6, s: 9, f: pick(['#9bf0d7', '#fff', '#ffcf2e']), g: 0 }); }
     c.restore();
@@ -276,6 +293,7 @@ class Renderer {
       else if (f.k === 'zig') this.zig(c, f.x, f.y, f.x2, f.y2, f.w);
       else if (f.k === 'ring') { c.strokeStyle = f.f; c.lineWidth = 3 + 9 * a; c.beginPath(); c.arc(f.x, f.y, f.r * (1 - a * a * a), 0, 7); c.stroke(); }
       else if (f.k === 'boom') { c.fillStyle = '#ffb01f'; c.beginPath(); c.arc(f.x, f.y, f.r * Math.sqrt(u), 0, 7); c.fill(); c.fillStyle = '#fff6d8'; c.beginPath(); c.arc(f.x, f.y, f.r * .7 * Math.sqrt(u) * a, 0, 7); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 7 * a; c.beginPath(); c.arc(f.x, f.y, f.r * Math.sqrt(u), 0, 7); c.stroke(); }
+      else if (f.k === 'nuke') { const q = 1 - (1 - Math.min(1, u * 3)) ** 3, R = f.r * q, gr = c.createRadialGradient(f.x, f.y, 0, f.x, f.y, R + 1); gr.addColorStop(0, '#fff'); gr.addColorStop(.35, '#fff0b0'); gr.addColorStop(.7, '#ff8a2e'); gr.addColorStop(1, 'rgba(229,56,59,.25)'); c.globalAlpha = Math.min(1, a * 1.5); c.fillStyle = gr; c.beginPath(); c.arc(f.x, f.y, R, 0, 7); c.fill(); for (let i = 0; i < 14; i++) { const b = i / 14 * TAU + .2, d = R * (.72 + .12 * Math.sin(i * 5)); c.fillStyle = i % 2 ? '#ff8a2e' : '#8a5346'; c.globalAlpha = a * .7; c.beginPath(); c.arc(f.x + Math.cos(b) * d, f.y + Math.sin(b) * d, R * .17, 0, 7); c.fill(); } }
       else if (f.k === 'dust') { c.strokeStyle = '#f8e6c2'; c.lineWidth = 22 * a; c.beginPath(); c.arc(f.x, f.y, f.r * Math.sqrt(u), 0, 7); c.stroke(); }
       else if (f.k === 'quake') { c.strokeStyle = '#7a4a35'; c.lineWidth = 7 * a + 1; for (let i = -3; i <= 3; i++) { const b = f.a + i * .22; c.beginPath(); c.moveTo(f.x, f.y); for (let d = 40; d <= f.r * Math.min(1, u * 5); d += 34) { const w = Math.sin(d * 1.7 + i * 5) * .05; c.lineTo(f.x + Math.cos(b + w) * d, f.y + Math.sin(b + w) * d); } c.stroke(); } c.fillStyle = 'rgba(255,176,31,.35)'; c.beginPath(); c.moveTo(f.x, f.y); c.arc(f.x, f.y, f.r * Math.min(1, u * 5), f.a - .75, f.a + .75); c.fill(); }
       else if (f.k === 'ult') { // 発動した人を中心に、光の筋と光輪。見えなくなったら描かない
@@ -289,6 +307,13 @@ class Renderer {
       else if (f.k === 'ghost') { c.save(); c.globalAlpha = a * .5; c.translate(f.x, f.y); c.rotate(f.a); c.scale(f.r / 20, f.r / 20); drawHero(c, f.id, { team: f.team }); c.restore(); }
     } c.globalAlpha = 1; this.fx = this.fx.filter(f => f.t < f.T);
     for (const p of this.parts) { p.t += dt; const u = p.t / p.T; if (u >= 1) continue; p.vx *= 1 - 4 * dt; p.vy *= 1 - 4 * dt; p.x += p.vx * dt; p.y += p.vy * dt; c.fillStyle = p.f; c.globalAlpha = 1 - u * u; c.beginPath(); c.arc(p.x, p.y, p.s * (1 - u * .7), 0, 7); c.fill(); } c.globalAlpha = 1; this.parts = this.parts.filter(p => p.t < p.T); if (this.parts.length > 420) this.parts.splice(0, this.parts.length - 420);
+  }
+  locks(c, g, me, aim) { // ロックオンの枠と、照準モードのため具合
+    const box = (h, k, f, w = 3.5) => { const [x, y] = this.toScreen(h.x, h.y), R = (h.r + 12 + (1 - k) * 34) * this.cam.s, L = R * .5; c.save(); c.translate(x, y); c.rotate((1 - k) * .9); c.lineCap = 'butt'; for (const [s, q] of [[INK, w + 3], [f, w]]) { c.strokeStyle = s; c.lineWidth = q; c.beginPath(); for (const a of [-1, 1]) for (const b of [-1, 1]) { c.moveTo(a * R, b * (R - L)); c.lineTo(a * R, b * R); c.lineTo(a * (R - L), b * R); } c.stroke(); } c.restore(); };
+    const tag = (h, s, f) => { const [x, y] = this.toScreen(h.x, h.y), Y = y + (h.r + 34) * this.cam.s; c.font = '800 14px "M PLUS 1p",sans-serif'; c.textAlign = 'center'; c.lineWidth = 4; c.lineJoin = 'round'; c.strokeStyle = INK; c.strokeText(s, x, Y); c.fillStyle = f; c.fillText(s, x, Y); };
+    if (me.id === 'beigun' && !me.dead) { if (me.lockC && !me.lockC.dead) box(me.lockC, clamp(me.draw, 0, 1), '#ffcf2e'); if (me.lock && !me.lock.dead) { box(me.lock, 1, '#ff3b30', 5); tag(me.lock, 'ロックオン', '#ff8a80'); } }
+    if (!me.dead && g.heroes.some(h => h.id === 'beigun' && h.team !== me.team && !h.dead && h.lock === me)) { c.globalAlpha = .55 + .45 * Math.sin(g.t * 14); box(me, 1, '#ff3b30', 4); c.globalAlpha = 1; tag(me, '狙われている', '#ff8a80'); }
+    if (me.buff.scope > 0 && !me.dead) { const v = c.createRadialGradient(this.W / 2, this.H / 2, this.H * .42, this.W / 2, this.H / 2, hyp(this.W, this.H) * .55); v.addColorStop(0, 'rgba(13,54,64,0)'); v.addColorStop(1, 'rgba(13,54,64,.55)'); c.fillStyle = v; c.fillRect(0, 0, this.W, this.H); const [x, y] = aim || this.toScreen(me.x, me.y), R = aim ? 27 : 46; c.lineCap = 'butt'; for (const [s, w, k] of [[INK, 8, 1], ['rgba(255,255,255,.35)', 4, 1], [me.draw >= 1 ? '#ff7a2e' : '#ffe14d', 4, me.draw]]) { c.strokeStyle = s; c.lineWidth = w; c.beginPath(); c.arc(x, y, R, -Math.PI / 2, -Math.PI / 2 + TAU * k); c.stroke(); } }
   }
   pointers(c, g, me, tc) { // 画面外の目標と、撃たれた方向
     const { W, H } = this, o = g.objective(), [sx, sy] = this.toScreen(o.x, o.y), m = 70, x = clamp(sx, m, W - m), y = clamp(sy, 118, H - 150), off = x !== sx || y !== sy;

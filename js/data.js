@@ -102,13 +102,13 @@ const HEROES = {
   zenmai: {
     name: 'ゼンマイ', en: 'ZENMAI', role: 'dps', hp: 225, speed: 162, r: 19, color: '#949a3c', pref: 330,
     tag: '砲台を置いて陣地を守るからくり技師',
-    line: 'からくり、総動員じゃ!', ammo: 28, reload: 1.4, ultCost: 2500,
+    line: 'からくり、総動員じゃ!', ammo: 28, reload: 1.4, ultCost: 3200,
     kit: {
       fire: ['釘打ち機', '中距離の連射'],
       alt: ['回転歯車', '敵を貫いて進む歯車', 6],
       shift: ['ねじ巻き', '2.5秒間、足が速くなる', 9],
       e: ['からくり砲台', '敵を自動で撃つ砲台を1台置く', 11],
-      q: ['総動員', '連射の速い砲台を3台いっぺんに置く'],
+      q: ['総動員', '連射の速い砲台を4台いっぺんに置く。14秒間残る'],
     },
   },
   oboro: {
@@ -123,6 +123,30 @@ const HEROES = {
       q: ['月下乱舞', '6秒間、左クリックが広い斬撃に変わる'],
     },
   },
+  misago: {
+    name: 'ミサゴ', en: 'MISAGO', role: 'dps', hp: 200, speed: 168, r: 18, color: '#3f6b4f', pref: 400,
+    tag: '足を止め、視界の外から射抜く狙撃手',
+    line: '全部、見えている。', ammo: 10, reload: 1.6, ultCost: 2500,
+    kit: {
+      fire: ['狙撃銃', '照準モード中はためるほど高威力。芯に当てると大ダメージ'],
+      alt: ['照準モード', '動けなくなる代わりに、遠くまで見渡して狙える。もう一度押すと解除'],
+      shift: ['鉤縄', 'カーソルの方へ一気に移動する', 9],
+      e: ['鳴子罠', '踏んだ敵の足を遅くし、居場所を知らせる罠を置く', 11],
+      q: ['千里眼', '7秒間、敵全員を見破り、狙撃のためが一瞬になる'],
+    },
+  },
+  ruri: {
+    name: 'ルリ', en: 'RURI', role: 'dps', hp: 225, speed: 180, r: 18, color: '#3353d6', pref: 330,
+    tag: '壁に光をはね返して敵を射抜く光学技師',
+    line: '光の檻へ、ようこそ!', ammo: 60, reload: 1.3, ultCost: 2600,
+    kit: {
+      fire: ['収束レーザー', '当て続けて「反射レーザー」のゲージをためる'],
+      alt: ['反射レーザー', 'ゲージ満タンで撃てる。壁ではね返り、敵を貫通する', .5],
+      shift: ['光走り', '移動方向へすばやく進む', 6],
+      e: ['集光', '追加シールドを得て、ゲージを半分ためる', 13],
+      q: ['万華鏡', '5秒間、通常のレーザーが反射と貫通をするようになる'],
+    },
+  },
   yuujiro: { // わざと強すぎるキャラ。noBot=AIは選ばない
     name: 'ユウジロー', en: 'YUUJIRO', role: 'dps', hp: 400, speed: 205, r: 22, color: '#8c2f39', pref: 120, noBot: true,
     tag: '拳ひとつで戦場をひっくり返す規格外の男',
@@ -131,6 +155,16 @@ const HEROES = {
       fire: ['剛拳', '拳の直撃は超高威力。続けて衝撃波が飛ぶ'],
       e: ['友軍召喚', 'ランダムなヒーローを、3人そろうまで呼び出す。倒されるまで戦い続ける', 12],
       q: ['全員集合', '20秒間だけ、ランダムなヒーローを5人呼び出す。ゲージは自分の攻撃だけでたまる'],
+    },
+  },
+  beigun: { // わざと強すぎるキャラ
+    name: 'ベ・イグン', en: 'BE IGUN', role: 'dps', hp: 375, speed: 182, r: 21, color: '#6a3a80', pref: 400, noBot: true,
+    tag: '狙った相手を逃さない、ミサイル部隊の総司令',
+    line: '灰も残さん。', ammo: 0, ultCost: 3000,
+    kit: {
+      fire: ['追尾ミサイル', 'レティクルを敵にしばらく合わせるとロックオン。その相手を追い続けるミサイルを連射する'],
+      e: ['部下招集', '頑丈な盾を持った部下を3人、20秒間呼び出す。部下は攻撃しない', 25],
+      q: ['ニュークリア', 'カーソル位置に、2秒後に広範囲の大爆発。中央に近い敵ほど大ダメージ'],
     },
   },
   minamo: {
@@ -181,8 +215,12 @@ const HEROES = {
       q: ['錦の加護', '7秒間、周囲の味方の攻撃力と足の速さを上げる'],
     },
   },
+  buka: { // 「部下招集」で出る盾持ち。選べない。bar=盾の耐久
+    name: '部下', en: 'BUKA', role: 'tank', hp: 450, speed: 225, r: 23, color: '#4b4f63', pref: 100, noBot: true, minion: true, bar: 2200,
+    tag: '', line: '', ammo: 0, ultCost: Infinity, kit: { fire: ['', ''] },
+  },
 };
-const HERO_IDS = Object.keys(HEROES), BOT_IDS = HERO_IDS.filter(k => !HEROES[k].noBot), MAX_SUMMON = 3, RALLY = { n: 5, t: 20 };
+const HERO_IDS = Object.keys(HEROES), PICK_IDS = HERO_IDS.filter(k => !HEROES[k].minion), SQUAD = { n: 3, t: 20 }, NUKE = { r: 430, t: 2, max: 1000, min: 100 }, BOT_IDS = HERO_IDS.filter(k => !HEROES[k].noBot), MAX_SUMMON = 3, RALLY = { n: 5, t: 20 };
 
 // 壁: [x, y, 幅, 高さ, 種類]
 //   h=高い建物(視線も弾も遮る) l=低い遮蔽物(弾だけ遮る) w=水(歩けない、吹き飛ばされると落下)

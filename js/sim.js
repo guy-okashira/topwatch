@@ -146,7 +146,7 @@ class Game {
     if (!h.def.noBot) return; const s = [h.x, h.y, h.dead, h.respawn, h.hp / h.max]; this.setHero(h, pick(BOT_IDS.filter(k => HEROES[k].role === h.def.role && !this.heroes.some(q => q.team === h.team && !q.summon && q.id === k)))); [h.x, h.y, h.dead, h.respawn] = s; h.hp = s[4] * h.max;
   }
   summons(team) { return this.heroes.filter(h => h.summon && !h.ttl && h.team === team && !h.dead); }
-  rally(team) { return this.heroes.reduce((m, h) => h.ttl && h.team === team && !h.dead ? Math.max(m, h.ttl) : m, 0); } // 全員集合の残り秒数
+  rally(team, minion = false) { return this.heroes.reduce((m, h) => h.ttl && !!h.def.minion === minion && h.team === team && !h.dead ? Math.max(m, h.ttl) : m, 0); } // 全員集合(minion なら部下招集)の残り秒数
   summon(h) { // 足りない人数だけ、本人のまわりに呼び出す
     const have = this.summons(h.team), ids = have.map(q => q.id); if (have.length >= MAX_SUMMON) return false;
     for (let i = have.length; i < MAX_SUMMON; i++) {
@@ -158,8 +158,12 @@ class Game {
   }
   vanish(h) { h.dead = true; h.hp = 0; h.gone = 9; this.ev('summon', { x: h.x, y: h.y, src: h.owner }); } // 時間切れ。倒されたことにはしない
   callAll(h) { // 全員集合: 友軍召喚の3人とは別枠
-    for (const q of this.heroes) if (q.ttl && q.team === h.team && !q.dead) this.vanish(q);
+    for (const q of this.heroes) if (q.ttl && !q.def.minion && q.team === h.team && !q.dead) this.vanish(q);
     const ids = [...BOT_IDS].sort(() => Math.random() - .5); for (let i = 0; i < RALLY.n; i++) this.call(h, ids[i], h.aim + (i + .5) / RALLY.n * TAU, 120).ttl = RALLY.t;
+  }
+  squad(h) { // 部下招集: 盾持ちの部下
+    for (const q of this.heroes) if (q.def.minion && q.owner === h && !q.dead) this.vanish(q);
+    for (let i = 0; i < SQUAD.n; i++) { const s = this.call(h, 'buka', h.aim + (i - 1) * .8, 110); s.ttl = SQUAD.t; s.aim = h.aim + (i - 1) * .6; }
   }
   add(id, team, human) {
     const h = { uid: this.uid++, team, human, k: 0, d: 0, a: 0, dmg: 0, heal: 0, input: noInput(), prev: noInput(), ult: 0 };
@@ -170,13 +174,13 @@ class Game {
     Object.assign(h, {
       hp: h.max, over: 0, overT: 0, dead: false, respawn: 0, vx: 0, vy: 0, kx: 0, ky: 0, aim: h.aim || 0, ammo: h.def.ammo, reload: 0, fireCd: 0,
       cd: { alt: 0, shift: 0, e: 0 }, charges: 3, stun: 0, invuln: 0, reveal: 0, lastHit: -99, lastHurt: null, hurtBy: new Map(), act: null,
-      barrier: false, barHp: 1100, barOff: 0, buff: {}, draw: 0, queue: 0, queueT: 0, song: 'heal', hist: [], beam: null, moveT: 0, swing: 0, flash: 0, speedMul: 1, healT: 0,
+      barrier: false, barHp: h.def.bar || 1100, chT: 0, lock: null, lockC: null, lockOff: 0, barOff: 0, buff: {}, draw: 0, queue: 0, queueT: 0, song: 'heal', hist: [], beam: null, moveT: 0, swing: 0, flash: 0, speedMul: 1, healT: 0,
       ai: { t: rnd(.3), target: null, seen: 0, path: null, pathT: 0, goal: null, str: pick([-1, 1]), strT: 0, nx: 0, ny: 0, nT: 0, slot: rnd(TAU), slotR: rnd(.25, .8), altHold: 0 },
     });
   }
   swap(id, p = this.player) { // 人間プレイヤーのヒーロー変更。同じロールの中で、味方と重複しない範囲
     if (!p || id === p.id) return true;
-    if (!HEROES[id] || HEROES[id].role !== p.def.role) return false;
+    if (!PICK_IDS.includes(id) || HEROES[id].role !== p.def.role) return false;
     const mate = this.heroes.find(h => h.team === p.team && h !== p && !h.summon && h.id === id);
     if (mate && mate.human) return false;
     if (mate) { const old = p.id, ult = mate.ult; const s = [mate.x, mate.y, mate.dead, mate.respawn, mate.hp / mate.max]; this.setHero(mate, old); mate.ult = ult * .5; [mate.x, mate.y, mate.dead, mate.respawn] = s; mate.hp = s[4] * mate.max; if (HEROES[old].noBot) this.swapBot = mate; }
@@ -338,6 +342,7 @@ class Game {
       if (p.near) for (const [e, d] of p.near) if (dist(e, { x: p.ox, y: p.oy }) > d + 10) { p.near.delete(e); p.hit.delete(e); } // 拳が当たった相手は、後ろに下がったときだけ衝撃波にも当たる
       p.life -= dt; p.age += dt; if (p.life <= 0) { if (p.splash) this.boom(p.x, p.y, p.splash, p.dmg, p.src, p.knock); if (p.kind === 'bomb') this.dropBomb(p, null); if (p.end) p.end(p); p.dead = true; continue; }
       if (p.home) { let b = null, bd = .5; for (const h of this.heroes) if (!h.dead && h.team !== p.team && dist(h, p) < 330) { const d = Math.abs(angDiff(Math.atan2(h.y - p.y, h.x - p.x), Math.atan2(p.dy, p.dx))); if (d < bd) { bd = d; b = h; } } if (b) { const c = Math.atan2(p.dy, p.dx), a = c + clamp(angDiff(Math.atan2(b.y - p.y, b.x - p.x), c), -p.home * dt, p.home * dt); p.dx = Math.cos(a); p.dy = Math.sin(a); } }
+      if (p.tgt && p.age > .08) { if (p.tgt.dead) p.tgt = null; else { const c = Math.atan2(p.dy, p.dx), a = c + clamp(angDiff(Math.atan2(p.tgt.y - p.y, p.tgt.x - p.x), c), -p.turn * dt, p.turn * dt); p.dx = Math.cos(a); p.dy = Math.sin(a); } } // ロックオンした相手だけを追う
       if (p.kind === 'meteor') { // 流星: 壁を無視し、触れている間ダメージ
         p.x += p.dx * p.v * dt; p.y += p.dy * p.v * dt;
         for (const h of this.heroes) if (!h.dead && h.team !== p.team && dist(h, p) < p.r + h.r) this.hurt(h, p.dmg * dt, p.src);
@@ -368,8 +373,26 @@ class Game {
   hop(h, ang, max, T, land) { for (let k = max; k > 20; k -= 12) { const x = h.x + Math.cos(ang) * k, y = h.y + Math.sin(ang) * k; if (!this.bad(h, x, y)) { this.leap(h, x, y, T + k / 1100, land); return true; } } return false; }
   smash(h, range, half, dmg) { for (const z of this.zones) if (z.k === 'turret' && z.team !== h.team) { const d = dist(z, h); if (d < range + z.r && Math.abs(angDiff(Math.atan2(z.y - h.y, z.x - h.x), h.aim)) < half + .3) z.hp -= dmg; } } // 近接攻撃で砲台を壊す
   gun(h, a, o) { // 一瞬で届く射撃。full までは減衰なし、far で最小になる
-    const q = this.cast(h.x, h.y, Math.cos(a), Math.sin(a), o.len, h.team), dmg = o.dmg * clamp(1 - (q.t - o.full) / (o.far - o.full), o.min, 1); this.ev('tracer', { h, x: h.x, y: h.y, x2: q.x, y2: q.y, thin: o.thin });
+    const q = this.cast(h.x, h.y, Math.cos(a), Math.sin(a), o.len, h.team), dmg = o.dmg * clamp(1 - (q.t - o.full) / (o.far - o.full), o.min, 1); this.ev('tracer', { h, x: h.x, y: h.y, x2: q.x, y2: q.y, thin: o.thin, ...(o.kind && { kind: o.kind }) });
     if (q.k === 'hero') { const crit = !!o.crit && q.off < .3; this.hurt(q.h, dmg * (crit ? o.crit : 1), h, { crit }); } else if (q.k === 'bar' || q.k === 'dome') this.absorb(q, dmg, h);
+  }
+  rays(x, y, a, team, len, n) { // 壁ではね返る光の道筋。盾とドームと砲台で止まる
+    const W = this.world, segs = [], boxes = [...W.solid, this.spawnOf(1 - team)]; let dx = Math.cos(a), dy = Math.sin(a), stop = null;
+    for (let i = 0; i <= n && len > 1; i++) {
+      let t = len, nx = 0, ny = 0;
+      for (const q of boxes) { const u = rayRect(x, y, dx, dy, q); if (u >= t) continue; t = u; const px = x + dx * u, py = y + dy * u, ex = dx > 0 ? Math.abs(px - q.x) : dx < 0 ? Math.abs(px - q.x - q.w) : 1e9, ey = dy > 0 ? Math.abs(py - q.y) : dy < 0 ? Math.abs(py - q.y - q.h) : 1e9; nx = ex < ey ? -Math.sign(dx) : 0; ny = ex < ey ? 0 : -Math.sign(dy); }
+      for (const [d, p, m, k] of [[dx, x, W.w, 0], [dy, y, W.h, 1]]) { const u = d > 0 ? (m - p) / d : d < 0 ? -p / d : 1e9; if (u < t) { t = u; nx = k ? 0 : -Math.sign(d); ny = k ? -Math.sign(d) : 0; } }
+      if (this.cart) { const c = this.cart, u = dist({ x, y }, c) > 42 ? rayCircle(x, y, dx, dy, c.x, c.y, 42) : Infinity; if (u < t) { t = u; nx = (x + dx * u - c.x) / 42; ny = (y + dy * u - c.y) / 42; } }
+      const c = this.cast(x, y, dx, dy, t, team, { noHero: true }); if (c.k === 'bar' || c.k === 'dome') { t = c.t; stop = c; }
+      const X = x + dx * t, Y = y + dy * t; segs.push([x, y, X, Y]); len -= t; if (stop || (!nx && !ny)) break;
+      const k = 2 * (dx * nx + dy * ny); dx -= k * nx; dy -= k * ny; x = X + nx * .5; y = Y + ny * .5;
+    }
+    return { segs, stop };
+  }
+  prism(h, dmg, len, n) { // 反射して貫通するレーザー。1発につき同じ相手には1回だけ当たる
+    const R = this.rays(h.x, h.y, h.aim, h.team, len, n), hit = new Set();
+    for (const [x, y, x2, y2] of R.segs) { const L = hyp(x2 - x, y2 - y) || 1; for (const e of this.enemies(h)) if (!hit.has(e) && !(e.act && e.act.type === 'leap') && rayCircle(x, y, (x2 - x) / L, (y2 - y) / L, e.x, e.y, e.r + 7) < L) { hit.add(e); this.hurt(e, dmg, h); } }
+    if (R.stop) this.absorb(R.stop, dmg, h); return R;
   }
   turret(h, x, y, o) { if (this.world.solid.some(q => inRect(x, y, q, 14)) || x < 20 || y < 20 || x > this.world.w - 20 || y > this.world.h - 20) { x = h.x; y = h.y; } this.zones.push({ k: 'turret', x, y, r: 18, hp: 170, max: 170, t: 14, T: 14, team: h.team, src: h, aim: h.aim, gap: .26, cd: .5, ...o }); }
   hidden(e, h) { return e.buff.cloak > 0 && e.reveal <= 0 && dist(e, h) > 130; } // 姿を消していて、h からは見えない
@@ -380,9 +403,14 @@ class Game {
     else if (z.k === 'ward') for (const a of mates) { a.buff.guard = .2; this.healHero(a, 30 * dt, z.src, true); }
     else if (z.k === 'whirl') { const hit = z.ac >= .25; if (hit) z.ac -= .25; for (const e of foes()) { const d = dist(e, z); if (d > 24 && !(e.act && e.act.type === 'leap')) { const k = 900 * dt * (e.def.role === 'tank' ? .7 : 1) / d; e.kx += (z.x - e.x) * k; e.ky += (z.y - e.y) * k; } if (hit) this.hurt(e, 17, z.src); } }
     else if (z.k === 'rain') { if (z.ac >= .17) { z.ac -= .17; const a = rnd(TAU), d = Math.sqrt(rnd()) * z.r; this.boom(z.x + Math.cos(a) * d, z.y + Math.sin(a) * d, 100, 70, z.src, 60, 'fw'); } }
+    else if (z.k === 'nuke') { // hp は残り時間の表示用。建物や盾では防げず、中央ほど痛い
+      z.hp = Math.max(1, z.t / z.T * 100); if (z.t > 0) return; z.max = 0; this.ev('nuke', { x: z.x, y: z.y, r: z.r, team: z.team }); for (const q of this.zones) if (q.k === 'turret' && q.team !== z.team && dist(q, z) < z.r) q.hp = 0;
+      for (const e of this.heroes) { const d = dist(e, z); if (e.team === z.team || e.dead || d > z.r + e.r) continue; const n = d || 1, k = lerp(NUKE.max, NUKE.min, Math.min(1, d / z.r)); this.hurt(e, k, z.src, { crit: d < z.r * .35, kx: (e.x - z.x) / n * 500, ky: (e.y - z.y) / n * 500 }); }
+    }
+    else if (z.k === 'trap') { const e = z.ac > .6 && foes()[0]; if (e) { this.hurt(e, 45, z.src); e.buff.slow = 2.2; e.reveal = Math.max(e.reveal, 4); z.t = 0; this.ev('snare', { x: z.x, y: z.y, team: z.team }); } }
     else if (z.k === 'turret') {
       z.cd -= dt; let b = null, bd = 540; for (const e of this.heroes) if (e.team !== z.team && !e.dead && !this.hidden(e, z)) { const d = dist(e, z); if (d < bd && this.clear(z.x, z.y, e, z.team)) { bd = d; b = e; } }
-      if (b) { const w = angDiff(Math.atan2(b.y + b.vy * bd / 1100 - z.y, b.x + b.vx * bd / 1100 - z.x), z.aim); z.aim += clamp(w, -5 * dt, 5 * dt); if (Math.abs(w) < .2 && z.cd <= 0) { z.cd = z.gap; this.shoot(z.src, { kind: 'nail', x: z.x + Math.cos(z.aim) * 22, y: z.y + Math.sin(z.aim) * 22, ang: z.aim, v: 1100, r: 4, dmg: 10, life: .55, spread: .04 }); } }
+      if (b) { const w = angDiff(Math.atan2(b.y + b.vy * bd / 1100 - z.y, b.x + b.vx * bd / 1100 - z.x), z.aim); z.aim += clamp(w, -5 * dt, 5 * dt); if (Math.abs(w) < .2 && z.cd <= 0) { z.cd = z.gap; this.shoot(z.src, { kind: 'nail', x: z.x + Math.cos(z.aim) * 22, y: z.y + Math.sin(z.aim) * 22, ang: z.aim, v: 1100, r: 4, dmg: 12, life: .55, spread: .04 }); } }
     }
   }
   tickZones(dt) {
@@ -408,11 +436,11 @@ class Game {
     if (this.t - h.lastHit > 5) this.healHero(h, 22 * dt, null, true);
     const home = this.spawnOf(h.team); if (inRect(h.x, h.y, home, 10)) this.healHero(h, 250 * dt, null, true);
     if (h.human || h.stun <= 0) h.aim = Math.atan2(I.ay - h.y, I.ax - h.x);
-    if (!h.barrier) { if (h.barOff <= 0) h.barHp = Math.min(1100, h.barHp + 130 * dt); }
+    if (!h.barrier) { if (h.barOff <= 0) h.barHp = Math.min(h.def.bar || 1100, h.barHp + 130 * dt); }
     h.beam = null; h.speedMul = 1; h.hist.push([this.t, h.x, h.y, h.hp]); while (h.hist[0][0] < this.t - 3) h.hist.shift();
 
     if (h.reload > 0) { h.reload -= dt; if (h.reload <= 0) { h.reload = 0; h.ammo = h.def.ammo; } }
-    if (h.stun > 0) { h.barrier = false; h.draw = 0; h.pT = 0; if (h.act && h.act.type !== 'leap') h.act = null; }
+    if (h.stun > 0) { h.barrier = false; h.draw = 0; h.pT = 0; h.buff.scope = 0; if (h.act && h.act.type !== 'leap') h.act = null; }
     else if (h.act) this.tickAct(h, dt);
     else {
       if (h.def.ammo && h.ammo < h.def.ammo && !h.reload && (press('reload') || h.ammo <= 0)) { h.reload = h.def.reload; this.ev('reload', { h, x: h.x, y: h.y }); }
@@ -606,6 +634,62 @@ const KITS = {
       if (c.d < 700 && c.target) { I.e = Math.random() < .02; const n = g.enemies(h).filter(e => Math.abs(angDiff(Math.atan2(e.y - h.y, e.x - h.x), h.aim)) < .22 && dist(e, h) < 1000).length; if (n >= 2 || (g.overtime && n)) I.q = true; }
     },
   },
+  misago: {
+    tick(g, h, dt, I, P) { // 右クリック: 短く押すと切り替え、長押しなら離したときに解除
+      const b = h.buff; if (I.alt && !P.alt) { h.altT = 0; h.altOn = !(b.scope > 0); b.scope = h.altOn ? 1 : 0; h.draw = 0; } else if (I.alt) h.altT += dt; else if (P.alt && h.altOn) { h.altOn = false; if (h.altT > .35) b.scope = 0; }
+      if (!(b.scope > 0)) { h.draw = 0; return; } b.scope = 1; h.speedMul = 0; if (h.fireCd <= 0 && !h.reload) h.draw = Math.min(1, h.draw + dt / (b.eagle > 0 ? .2 : .8));
+    },
+    fire(g, h, dt, I, P) {
+      if (!I.fire || !g.ready(h)) return;
+      if (h.buff.scope > 0) { if (P.fire) return; const d = h.draw; h.draw = 0; h.ammo--; h.fireCd = .4; g.gun(h, h.aim, { len: 1700, dmg: 42 + 100 * d, full: 1700, far: 1800, min: 1, crit: 1.7, kind: 'snipe' }); return; }
+      h.fireCd = .3; h.ammo--; g.gun(h, h.aim + rnd(-.02, .02), { len: 700, dmg: 29, full: 300, far: 700, min: .4, crit: 1.3 });
+    },
+    shift(g, h) { h.buff.scope = 0; const [, , d] = g.toCursor(h, 360), x = h.x, y = h.y; if (!g.hop(h, h.aim, d, .12)) return false; g.ev('thread', { h, x, y, x2: h.act.x1, y2: h.act.y1, kind: 'guard' }); },
+    e(g, h) { for (const z of g.zones) if (z.k === 'trap' && z.src === h) z.t = 0; const [x, y] = g.blinkTo(h, ...g.toCursor(h, 120)); g.zones.push({ k: 'trap', x, y, r: 36, t: 45, T: 45, team: h.team, src: h }); },
+    q(g, h) { h.buff.eagle = 7; h.ammo = h.def.ammo; h.reload = 0; g.ev('sonar', { x: h.x, y: h.y, team: h.team, r: 900 }); for (const e of g.enemies(h)) e.reveal = Math.max(e.reveal, 7); },
+    bot(g, h, c) {
+      const I = h.input, A = h.ai, on = h.buff.scope > 0, t = c.target, hot = t && c.d < 230, safe = g.onObj(h.team) > 0 || !g.overtime || c.far < g.objective().r; if (t && c.clear) A.idle = 0; else A.idle = (A.idle || 0) + 1;
+      if (!on && safe && t && c.clear && c.d > 280 && c.d < 1000 && g.t - h.lastHit > .8 && c.far < 900) I.alt = true; else if (on && (hot || !safe || A.idle > 40 || (g.t - h.lastHit < .3 && h.hp < h.max * .6))) I.alt = true;
+      if (on) { if (t && c.clear && c.on && h.draw >= (A.pull || .9) && Math.abs(angDiff(Math.atan2(t.y - h.y, t.x - h.x), h.aim)) < t.r * .8 / c.d) { I.fire = true; A.pull = rnd(.6, .95); } } else if (t && c.clear && c.d < 600) I.fire = c.on;
+      if (hot && h.cd.shift <= 0 && g.t - h.lastHit < 1) { I.shift = true; I.ax = 2 * h.x - t.x; I.ay = 2 * h.y - t.y; return; }
+      if (h.cd.e <= 0 && c.far < 600 && (hot || Math.random() < .01)) I.e = true; if (t && c.clear && on && (c.count >= 2 || g.overtime)) I.q = true;
+    },
+  },
+  ruri: { // h.chT = 反射レーザーのゲージ(0〜100)
+    fire(g, h, dt, I) {
+      if (!I.fire || h.reload || h.ammo <= 0) return; const k = h.buff.prism > 0; if (!k) h.ammo -= 13 * dt; if (h.fireCd > 0) return; h.fireCd = .1; g.ev('zap', { h, x: h.x, y: h.y, kind: 'laser' });
+      if (k) { g.prism(h, 15, 1900, 5); return; }
+      const q = g.cast(h.x, h.y, Math.cos(h.aim), Math.sin(h.aim), 560, h.team, { r: 4 }), D = 11;
+      if (q.k === 'hero') h.chT = Math.min(100, h.chT + g.hurt(q.h, D, h) * .4); else if (q.k === 'bar' || q.k === 'dome') { g.absorb(q, D, h); h.chT = Math.min(100, h.chT + D * .2); }
+    },
+    alt(g, h) { if (h.chT < 100) return false; h.chT = 0; for (const [x, y, x2, y2] of g.prism(h, 105, 2400, 6).segs) g.ev('prism', { src: h, x, y, x2, y2 }); },
+    shift(g, h) { const [dx, dy] = g.dirOf(h); h.act = { type: 'dash', t: .2, v: 860, dx, dy, noMove: true }; },
+    e(g, h) { h.over = Math.max(h.over, 75); h.overT = 4; h.chT = Math.min(100, h.chT + 50); g.ev('sonar', { x: h.x, y: h.y, team: h.team, r: 70 }); },
+    q(g, h) { h.buff.prism = 5; h.ammo = h.def.ammo; h.reload = 0; },
+    bot(g, h, c) {
+      const I = h.input, t = c.target; if (!t) return; if (c.clear && c.d < 560) I.fire = c.on;
+      if (h.chT >= 100 && c.d < 900) { if (c.clear && c.on) I.alt = true; else if (!c.clear && Math.random() < .25) { const a = rnd(TAU); if (g.rays(h.x, h.y, a, h.team, 1500, 3).segs.some(([x, y, x2, y2]) => { const L = hyp(x2 - x, y2 - y) || 1; return rayCircle(x, y, (x2 - x) / L, (y2 - y) / L, t.x, t.y, t.r) < L; })) { I.ax = h.x + Math.cos(a) * 300; I.ay = h.y + Math.sin(a) * 300; I.alt = true; return; } } }
+      if (h.chT < 50 && c.clear && c.d < 560 && g.t - h.lastHit < 1) I.e = true; if (c.d < 180 && h.cd.shift <= 0 && g.t - h.lastHit < .6 && Math.random() < .1) { I.shift = true; I.mx = -Math.cos(h.aim); I.my = -Math.sin(h.aim); }
+      if (c.clear && c.d < 520 && (c.count >= 2 || g.overtime)) I.q = true;
+    },
+  },
+  beigun: { // h.lock=ロックオン中の相手、h.lockC=合わせている途中の相手、h.draw=その進み具合
+    tick(g, h, dt, I) {
+      const see = e => !e.dead && !g.hidden(e, h) && Math.abs(e.x - h.x) < 760 && Math.abs(e.y - h.y) < 450 && g.world.sight(h.x, h.y, e.x, e.y); // だいたい画面に映る範囲
+      if (h.lock) { if (h.lock.dead) h.lock = null; else if (see(h.lock)) h.lockOff = 0; else if ((h.lockOff += dt) > .2) h.lock = null; }
+      let c = null, bd = 1e9; for (const e of g.enemies(h)) { const d = hyp(e.x - I.ax, e.y - I.ay); if (d < e.r + 24 && d < bd && see(e)) { bd = d; c = e; } }
+      if (c && c !== h.lock) { if (h.lockC !== c) { h.lockC = c; h.draw = 0; } h.draw += dt / .7; if (h.draw >= 1) { h.lock = c; h.lockC = null; h.lockOff = h.draw = 0; g.ev('lock', { src: h, h: c, x: c.x, y: c.y }); } }
+      else if (h.lockC) { h.draw -= dt * 2; if (h.draw <= 0 || h.lockC.dead) { h.draw = 0; h.lockC = null; } }
+    },
+    fire(g, h, dt, I) {
+      if (!I.fire || !h.lock || h.fireCd > 0) return; h.fireCd = .13; const s = h.side = -(h.side || 1), a = Math.atan2(h.lock.y - h.y, h.lock.x - h.x) + s * rnd(.25, .6);
+      g.shoot(h, { kind: 'missile', x: h.x - Math.sin(h.aim) * s * 14, y: h.y + Math.cos(h.aim) * s * 14, ang: a, v: 680, r: 6, dmg: 32, life: 2.2, tgt: h.lock, turn: 8 }); g.ev('bow', { h, x: h.x, y: h.y });
+    },
+    e(g, h) { g.squad(h); },
+    q(g, h) { const [x, y] = g.toCursor(h, 800); g.zones.push({ k: 'nuke', x, y, r: NUKE.r, t: NUKE.t, T: NUKE.t, hp: 100, max: 100, team: h.team, src: h }); },
+    bot() {},
+  },
+  buka: { tick(g, h) { h.barrier = h.barHp > 0 && h.barOff <= 0; }, fire() {}, bot() {} },
   yuujiro: {
     tick(g, h, dt) {
       if (!(h.pT > 0)) return; h.pT -= dt; const c = Math.cos(h.aim), s = Math.sin(h.aim), R = FIST.r, w = g.cast(h.x, h.y, c, s, FIST.reach, h.team, { noHero: true }), L = w.t; // 拳: 体から先端までの太い線
@@ -696,7 +780,7 @@ const KITS = {
     alt(g, h) { g.shoot(h, { kind: 'disc', v: 760, r: 15, dmg: 60, life: 1, pierce: true }); },
     shift(g, h) { h.buff.haste = 2.5; },
     e(g, h) { for (const z of g.zones) if (z.k === 'turret' && z.src === h && !z.big) z.t = 0; const [x, y] = g.toCursor(h, 90); g.turret(h, x, y); },
-    q(g, h) { for (let i = 0; i < 3; i++) { const a = h.aim + (i - 1) * 1.1; g.turret(h, h.x + Math.cos(a) * 85, h.y + Math.sin(a) * 85, { t: 9, T: 9, gap: .17, hp: 200, max: 200, big: 1 }); } },
+    q(g, h) { for (let i = 0; i < 4; i++) { const a = h.aim + (i - 1.5) * 1; g.turret(h, h.x + Math.cos(a) * 85, h.y + Math.sin(a) * 85, { t: 14, T: 14, gap: .26, hp: 170, max: 170, big: 1 }); } },
     bot(g, h, c) {
       const I = h.input; if (c.far < 420 && h.cd.e <= 0 && !g.zones.some(z => z.k === 'turret' && z.src === h && !z.big && dist(z, h) < 350)) I.e = true;
       if (g.t - h.lastHit < .5 && h.hp < h.max * .6) I.shift = true; if (!c.target) return;
@@ -750,7 +834,18 @@ const KITS = {
 };
 
 // ---- ボットの思考 ----
+function minionInput(g, h, dt) { // 盾持ちの部下: 呼んだ人の前に並び、同じ向きに盾を構える。呼んだ人が倒れたら目標の近くを守る
+  const A = h.ai, I = h.input, W = g.world, o = h.owner, up = o && !o.dead; Object.assign(I, noInput());
+  const row = g.heroes.filter(q => q.def.minion && q.owner === o && !q.dead), k = row.indexOf(h) - (row.length - 1) / 2; let want, gx, gy;
+  if (up) { A.face = A.face ?? h.aim; want = o.aim; } else { const b = g.objective(), e = g.enemies(h).sort((a, b2) => dist(a, h) - dist(b2, h))[0]; want = e ? Math.atan2(e.y - h.y, e.x - h.x) : h.aim; gx = b.x + Math.cos(A.slot) * 110; gy = b.y + Math.sin(A.slot) * 110; }
+  A.face = (A.face ?? h.aim) + clamp(angDiff(want, A.face ?? h.aim), -5 * dt, 5 * dt); const f = A.face + (up ? k * .62 : 0);
+  if (up) { gx = o.x + Math.cos(A.face + k * .85) * 108; gy = o.y + Math.sin(A.face + k * .85) * 108; } I.ax = h.x + Math.cos(f) * 200; I.ay = h.y + Math.sin(f) * 200;
+  if (W.blocked(gx, gy)) [gx, gy] = W.free(gx, gy); A.pathT -= dt; if (A.pathT <= 0) { A.pathT = .4; A.path = W.walkLine(h.x, h.y, gx, gy) ? null : W.path(h.x, h.y, gx, gy, g.spawnOf(1 - h.team)); }
+  if (A.path && A.path.length) { let i = Math.min(A.path.length - 1, 14); while (i > 1 && !W.walkLine(h.x, h.y, A.path[i][0], A.path[i][1])) i--; [gx, gy] = A.path[i]; }
+  const d = hyp(gx - h.x, gy - h.y); if (d > 8) { const s = Math.min(1, d / 30); I.mx = (gx - h.x) / d * s; I.my = (gy - h.y) / d * s; }
+}
 function botInput(g, h, dt) {
+  if (h.def.minion) { minionInput(g, h, dt); return; }
   const A = h.ai, I = h.input, W = g.world, D = g.attract ? DIFFS.normal : h.team !== g.foe ? DIFFS.normal : DIFFS[g.diff], obj = g.objective();
   Object.assign(I, { mx: 0, my: 0, fire: false, alt: false, shift: false, e: false, q: false, reload: false });
   const sees = e => dist(e, h) < 1000 && !g.hidden(e, h) && (e.reveal > 0 || W.sight(h.x, h.y, e.x, e.y));

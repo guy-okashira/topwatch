@@ -118,7 +118,8 @@ button:disabled{opacity:.5;cursor:default}#lag{font:700 15px/1 var(--num);backgr
 @media(max-width:860px),(max-height:500px){.go>button{flex:1 0 auto}}
 @media(max-height:500px){.go{flex:none}}
 .go{margin-left:auto}#role{white-space:nowrap}
-@media(min-width:861px) and (min-height:501px){.pick{width:clamp(50px,calc((100vw - 200px)/15),78px)}}
+@media(min-width:861px) and (min-height:501px){.pick{width:clamp(44px,calc((100vw - 200px)/18),78px)}}
 @media(max-width:860px){#role{font-size:13px;padding:1px 8px}}
-@media(min-width:861px) and (max-width:1270px){.pick{font-size:11px;white-space:nowrap;letter-spacing:-.06em}}
+@media(min-width:861px) and (max-width:1500px){.pick{font-size:11px;white-space:nowrap;letter-spacing:-.06em}}
 #ult.ral #ultc{stroke:#ffcf2e}#ult.ral b{font-size:30px}
+.ab.rdy{outline:3px solid var(--sun)}

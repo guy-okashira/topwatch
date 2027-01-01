@@ -10,11 +10,15 @@ const Sound = {
     if (!this.ctx || !this.vol || this.ctx.state !== 'running') return; let v = 1; if (e.x !== undefined && me) { v = clamp(1 - dist(e, me) / 1000, 0, 1) ** 1.5; if (v < .03) return; } if (e.h && e.h !== me && e.type !== 'ult' && e.type !== 'kill') v *= .55;
     const now = this.ctx.currentTime, key = e.type + (e.kind || ''), gap = { tracer: .04, thread: .1, zap: .07, hurt: .05, block: .06 }[e.type] || .02; if (now - (this.last[key] || 0) < gap && e.h !== me) return; this.last[key] = now;
     switch (e.type) {
-      case 'tracer': this.noise(e.thin ? 3800 : 2400, 400, .07, .16 * v); this.tone(e.thin ? 620 : 380, 110, .06, .11 * v, 'square'); break;
+      case 'tracer': if (e.kind) { this.noise(3200, 120, .35, .5 * v); this.tone(210, 40, .3, .4 * v, 'sawtooth'); break; } this.noise(e.thin ? 3800 : 2400, 400, .07, .16 * v); this.tone(e.thin ? 620 : 380, 110, .06, .11 * v, 'square'); break;
       case 'bow': this.noise(2600, 700, .12, .14 * v, 'bandpass'); this.tone(240, 90, .14, .2 * v); break;
       case 'water': this.tone(500, 900, .09, .1 * v, 'sine'); break;
       case 'note': this.tone(330, 300, .09, .11 * v, 'square'); break;
-      case 'zap': this.noise(5000, 1800, .08, .07 * v, 'bandpass'); break;
+      case 'prism': this.tone(1900, 240, .4, .22 * v, 'sawtooth'); this.noise(7000, 900, .3, .2 * v, 'highpass'); break;
+      case 'lock': if (e.src === me) { this.tone(1250, 1250, .07, .2, 'square'); this.tone(1650, 1650, .12, .2, 'square', .08); } else if (e.h === me) this.tone(900, 900, .25, .22, 'square'); break;
+      case 'nuke': this.noise(1800, 28, 2.2, 1.1 * Math.max(v, .45)); this.tone(85, 20, 1.8, .9 * Math.max(v, .45), 'sine'); this.noise(400, 30, 2.6, .6 * Math.max(v, .45)); break;
+      case 'snare': this.tone(1400, 500, .2, .25 * v, 'square'); this.noise(3000, 500, .15, .25 * v); break;
+      case 'zap': if (e.kind) { this.tone(740, 700, .11, .07 * v, 'sawtooth'); break; } this.noise(5000, 1800, .08, .07 * v, 'bandpass'); break;
       case 'bolt': this.noise(6000, 500, .25, .3 * v); break;
       case 'swing': this.noise(700, 200, .18, .28 * v, 'bandpass'); break;
       case 'wave': this.tone(160, 45, .3, .5 * v, 'sine'); this.noise(600, 90, .25, .25 * v); break;

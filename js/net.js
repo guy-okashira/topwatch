@@ -1,7 +1,7 @@
 // オンライン対戦の通信。部屋主の端末がゲームを計算し、参加者は操作を送って結果を受け取る。
 // 画面には触らない。encodeSnap と Mirror は Node だけでも動く。
-const NET_VER = 15, SNAP_HZ = 20, VIEW_DELAY = .11, BTN = ['alt', 'shift', 'e', 'q', 'reload'];
-const WORLD_IDS = Object.keys(MAPS), PHASES = ['setup', 'play', 'end', 'over'], PROJ = ['arrow', 'water', 'note', 'rocket', 'bomb', 'fire', 'meteor', 'hook', 'barrel', 'orb', 'firework', 'ember', 'shock', 'nail', 'disc', 'shuriken', 'seed', 'bud', 'root', 'needle', 'shockwave'], ZONES = ['field', 'dome', 'burn', 'tree', 'ward', 'whirl', 'rain', 'turret'], BUFFS = ['slow', 'mark', 'power', 'guard', 'cloak', 'blade', 'haste', 'breath'], CART = ['idle', 'push', 'contested'];
+const NET_VER = 16, SNAP_HZ = 20, VIEW_DELAY = .11, BTN = ['alt', 'shift', 'e', 'q', 'reload'];
+const WORLD_IDS = Object.keys(MAPS), PHASES = ['setup', 'play', 'end', 'over'], PROJ = ['arrow', 'water', 'note', 'rocket', 'bomb', 'fire', 'meteor', 'hook', 'barrel', 'orb', 'firework', 'ember', 'shock', 'nail', 'disc', 'shuriken', 'seed', 'bud', 'root', 'needle', 'shockwave', 'missile'], ZONES = ['field', 'dome', 'burn', 'tree', 'ward', 'whirl', 'rain', 'turret', 'trap', 'nuke'], BUFFS = ['slow', 'mark', 'power', 'guard', 'cloak', 'blade', 'haste', 'breath', 'scope', 'eagle', 'prism'], CART = ['idle', 'push', 'contested'];
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
 
 function encodeSnap(g, n, gid = 0) { // 1回分の全状態。欠けても次の1回で追いつける。g=何試合目か
@@ -11,7 +11,7 @@ function encodeSnap(g, n, gid = 0) { // 1回分の全状態。欠けても次の
     C: g.escort ? [r1(g.cart.s), +g.cart.check, CART.indexOf(g.cart.state), +!!g.cart.back] : 0,
     H: g.heroes.map(h => {
       const a = h.act, b = h.buff, fl = (h.dead && 1) | (h.fell && 2) | (h.stun > .2 && 4) | (h.invuln > 0 && 8) | (h.reveal > 0 && 16) | (b.rage > 0 && 32) | (b.visor > 0 && 64) | (b.tide > 0 && 128) | (b.amp > 0 && 256) | (h.song === 'speed' && 512) | (h.barrier && 1024) | (h.input.fire && 2048) | (h.input.fire && h.fireCd > 0 && 4096) | (h.human && 8192) | (a && 16384);
-      return [h.uid, HERO_IDS.indexOf(h.id), r1(h.x), r1(h.y), Math.round(h.vx), Math.round(h.vy), r2(h.aim), fl, r1(h.hp), Math.round(h.over), Math.round(h.ult), r1(h.ammo), +(h.reload > 0), r1(h.cd.alt), r1(h.cd.shift), r1(h.cd.e), h.charges, r1(h.chT || 0), r2(h.draw), Math.round(h.barHp), r1(h.barOff), r1(Math.max(0, h.dead ? h.respawn : h.ttl || 0)), Math.round(h.sp || 0), Math.round(h.kx), Math.round(h.ky), a && a.type === 'leap' ? r2(a.z) : 0, a && a.type === 'revive' ? [a.who.uid, r2(a.t)] : 0, h.beam ? h.beam.uid : 0, h.id === 'goura' && h.zap ? h.zap.map(e => e.uid) : 0, h.ack || 0, BUFFS.reduce((m, k, i) => m | (b[k] > 0 ? 1 << i : 0), 0), h.team | (h.summon ? 2 : 0) | (h.ttl ? 4 : 0)];
+      return [h.uid, HERO_IDS.indexOf(h.id), r1(h.x), r1(h.y), Math.round(h.vx), Math.round(h.vy), r2(h.aim), fl, r1(h.hp), Math.round(h.over), Math.round(h.ult), r1(h.ammo), +(h.reload > 0), r1(h.cd.alt), r1(h.cd.shift), r1(h.cd.e), h.charges, r1(h.chT || 0), r2(h.draw), Math.round(h.barHp), r1(h.barOff), r1(Math.max(0, h.dead ? h.respawn : h.ttl || 0)), Math.round(h.sp || 0), Math.round(h.kx), Math.round(h.ky), a && a.type === 'leap' ? r2(a.z) : 0, a && a.type === 'revive' ? [a.who.uid, r2(a.t)] : 0, h.beam ? h.beam.uid : 0, h.id === 'goura' && h.zap ? h.zap.map(e => e.uid) : h.id === 'beigun' ? [h.lock ? h.lock.uid : 0, h.lockC ? h.lockC.uid : 0] : 0, h.ack || 0, BUFFS.reduce((m, k, i) => m | (b[k] > 0 ? 1 << i : 0), 0), h.team | (h.summon ? 2 : 0) | (h.ttl ? 4 : 0)];
     }),
     J: g.proj.map(p => [p.uid, PROJ.indexOf(p.kind), r1(p.x), r1(p.y), r2(p.dx), r2(p.dy), Math.round(p.v), p.r, p.team, r2(p.age)]),
     Z: g.zones.map(z => [ZONES.indexOf(z.k), r1(z.x), r1(z.y), z.r, Math.round(z.hp || 0), z.max || 0, z.team, r2(z.aim || 0)]), B: g.bombs.map(b => [r1(b.x), r1(b.y)]), K: g.world.packs.map(p => r1(Math.max(0, p.t))),
@@ -82,13 +82,13 @@ class Mirror extends Game {
     h.dead = !!(F & 1); h.fell = !!(F & 2); h.stun = F & 4 ? 1 : 0; h.invuln = F & 8 ? 1 : 0; h.reveal = F & 16 ? 1 : 0; h.buff.rage = F & 32 ? 1 : 0; h.buff.visor = F & 64 ? 1 : 0; h.buff.tide = F & 128 ? 1 : 0; h.buff.amp = F & 256 ? 1 : 0; h.song = F & 512 ? 'speed' : 'heal'; h.barrier = !!(F & 1024); h.fireCd = F & 4096 ? 1 : 0; h.human = !!(F & 8192); BUFFS.forEach((k, i) => { h.buff[k] = A[30] >> i & 1; });
     if (!mine) h.input.fire = !!(F & 2048);[h.hp, h.over, h.ult, h.ammo] = [A[8], A[9], A[10], A[11]]; h.reload = A[12]; h.cd.alt = A[13]; h.cd.shift = A[14]; h.cd.e = A[15]; h.charges = A[16]; h.chT = A[17]; h.draw = A[18]; h.barHp = A[19]; h.barOff = A[20]; h.respawn = A[21]; h.ttl = A[31] & 4 ? A[21] || .1 : 0;
     h.act = A[26] ? { type: 'revive', who: this.by.get(A[26][0]), t: A[26][1], T: 1.1 } : F & 16384 ? { type: A[25] > 0 ? 'leap' : 'busy', z: A[25] } : null; if (h.act && h.act.type === 'revive' && !h.act.who) h.act = null; if (mine && h.act && h.act.type === 'busy') h.aim = A[6]; // 突進中などは部屋主の計算に合わせる
-    h.beam = A[27] ? this.by.get(A[27]) : null; h.zap = A[28] ? A[28].map(u => this.by.get(u)).filter(Boolean) : null;
+    h.beam = A[27] ? this.by.get(A[27]) : null; if (h.id === 'beigun') { h.lock = A[28] && this.by.get(A[28][0]) || null; h.lockC = A[28] && this.by.get(A[28][1]) || null; h.zap = null; } else h.zap = A[28] ? A[28].map(u => this.by.get(u)).filter(Boolean) : null;
   }
 }
 
 // ---- 届いたデータの検査。決めた形と範囲から外れたものは、使わずに捨てる ----
 const isNum = (v, a = -1e7, b = 1e7) => typeof v === 'number' && v >= a && v <= b, isInt = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
-const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v), only = (m, keys) => Object.keys(m).every(k => keys.includes(k)), isHero = v => typeof v === 'string' && Object.hasOwn(HEROES, v);
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v), only = (m, keys) => Object.keys(m).every(k => keys.includes(k)), isHero = v => typeof v === 'string' && PICK_IDS.includes(v);
 const nums = (a, n, lo, hi) => Array.isArray(a) && a.length === n && a.every(v => isNum(v, lo, hi)), list = (a, max, f) => Array.isArray(a) && a.length <= max && a.every(f);
 const okInput = m => only(m, ['g', 's', 'x', 'y', 'a', 'b', 'f', 'h', 'c', 'v']) && isInt(m.g, 0, 1e6) && isInt(m.s, 1, 1e9) && isNum(m.x, -1, 1) && isNum(m.y, -1, 1) && isNum(m.a, -3e4, 3e4) && isNum(m.b, -3e4, 3e4) && isInt(m.f, 0, 1) && isInt(m.h, 0, 31) && isNum(m.v) && Array.isArray(m.c) && m.c.length === 5 && m.c.every(v => isInt(v, 0, 999));
 const GUEST_MSG = { // 参加者から受け取ってよいもの。ダメージ、HP、勝敗を伝える手段は最初から無い
@@ -97,9 +97,9 @@ const GUEST_MSG = { // 参加者から受け取ってよいもの。ダメージ
   swap: m => only(m, ['k', 'id']) && isHero(m.id), ping: m => only(m, ['k', 't']) && isNum(m.t, 0, 1e13),
 };
 const okSnap = s => isInt(s.n, 0, 1e9) && isInt(s.g, 0, 1e6) && isNum(s.t, 0, 1e7) && isInt(s.r, 0, 99) && isInt(s.w, 0, WORLD_IDS.length - 1) && isInt(s.ph, 0, 3) && isNum(s.pt) && isInt(s.ot, 0, 1) && nums(s.wi, 2, 0, 9) && isInt(s.mw, -1, 1) && isNum(s.tm, 0, 9999) && (s.P === 0 || (nums(s.P, 7, -1, 100) && isInt(s.P[0], -1, 1) && isInt(s.P[2], -1, 1))) && (s.C === 0 || (nums(s.C, 4, 0, 1e5) && isInt(s.C[2], 0, 2)))
-  && list(s.H, 10 + 2 * (MAX_SUMMON * 2 + RALLY.n * 2), a => Array.isArray(a) && a.length === 32 && isInt(a[31], 0, 7) && isInt(a[30], 0, 255) && isInt(a[1], 0, HERO_IDS.length - 1) && isInt(a[7], 0, 65535) && a.every((v, i) => i === 26 ? v === 0 || nums(v, 2) : i === 28 ? v === 0 || (Array.isArray(v) && list(v, 10, u => isNum(u))) : isNum(v)))
+  && list(s.H, 10 + 2 * (MAX_SUMMON * 2 + RALLY.n * 2 + SQUAD.n * 2), a => Array.isArray(a) && a.length === 32 && isInt(a[31], 0, 7) && isInt(a[30], 0, 2047) && isInt(a[1], 0, HERO_IDS.length - 1) && isInt(a[7], 0, 65535) && a.every((v, i) => i === 26 ? v === 0 || nums(v, 2) : i === 28 ? v === 0 || (Array.isArray(v) && list(v, 10, u => isNum(u))) : isNum(v)))
   && list(s.J, 400, a => nums(a, 10) && isInt(a[1], 0, PROJ.length - 1) && isNum(a[7], 0, 200)) && list(s.Z, 60, a => nums(a, 8) && isInt(a[0], 0, ZONES.length - 1) && isInt(a[6], 0, 1) && isNum(a[3], 1, 1000)) && list(s.B, 40, a => nums(a, 2)) && list(s.K, 40, v => isNum(v, 0, 99)) && (s.S === 0 || list(s.S, 10, a => Array.isArray(a) && a.length === 6 && nums(a.slice(0, 5), 5) && typeof a[5] === 'string' && a[5].length <= 24));
-const EV_TYPES = new Set('round go open captured check overtime roundend over ult cast reload kill hurt heal boom quake swing zap bolt tracer wave sonar block break spark blink spawn revive pack splash stick hit bow water note bloom thread punch smack summon'.split(' '));
+const EV_TYPES = new Set('round go open captured check overtime roundend over ult cast reload kill hurt heal boom quake swing zap bolt tracer wave sonar block break spark blink spawn revive pack splash stick hit bow water note bloom thread punch smack summon prism lock snare nuke'.split(' '));
 const okEvents = m => isNum(m.t, 0, 1e7) && list(m.e, 800, e => isObj(e) && EV_TYPES.has(e.type) && Object.entries(e).every(([k, v]) => k === 'h' || k === 'src' ? isInt(v, 0, 1e6) : k === 'team' ? isInt(v, 0, 1) : k === 'r' ? isNum(v, 0, 2000) : typeof v === 'string' ? v.length <= 16 : typeof v === 'boolean' || isNum(v)));
 const okStart = g => isObj(g) && isInt(g.id, 0, 1e6) && Object.hasOwn(MODES, g.mode) && Object.hasOwn(DIFFS, g.diff) && isInt(g.world, 0, WORLD_IDS.length - 1) && list(g.heroes, 10, a => Array.isArray(a) && a.length === 4 && isInt(a[0], 1, 1e6) && isInt(a[1], 0, HERO_IDS.length - 1) && isInt(a[2], 0, 1) && typeof a[3] === 'string' && a[3].length <= 24) && g.heroes.some(a => a[0] === g.you) && (g.mode === 'control') === !MAPS[WORLD_IDS[g.world]].path;
 const okRoom = m => isObj(m.info) && Object.hasOwn(MODES, m.info.mode) && Object.hasOwn(DIFFS, m.info.diff) && isInt(m.info.max, 2, 10) && typeof m.info.locked === 'boolean' && list(m.players, 10, p => isObj(p) && typeof p.pid === 'string' && p.pid.length <= 8 && typeof p.name === 'string' && p.name.length <= 24 && isInt(p.team, 0, 1) && isHero(p.hero));
@@ -194,7 +194,7 @@ class Room {
   to(c, m) { if (c && c.open) try { c.send(typeof m === 'string' ? m : JSON.stringify(m)); } catch { /* 切断中 */ } }
   send(m) { this.to(this.ev, m); }
   all(m, state) { const s = JSON.stringify(m); for (const L of this.links.values()) { if (!L.in) continue; const c = state ? L.st : L.ev; if (state && (!c || (c.dataChannel && c.dataChannel.bufferedAmount > 48000))) continue; this.to(c, s); } }
-  freeHero(team, want, pid) { const used = this.players.filter(p => p.team === team && p.pid !== pid).map(p => p.hero); return !used.includes(want) ? want : HERO_IDS.find(k => !used.includes(k) && HEROES[k].role === HEROES[want].role) || HERO_IDS.find(k => !used.includes(k)); }
+  freeHero(team, want, pid) { const used = this.players.filter(p => p.team === team && p.pid !== pid).map(p => p.hero); return !used.includes(want) ? want : PICK_IDS.find(k => !used.includes(k) && HEROES[k].role === HEROES[want].role) || PICK_IDS.find(k => !used.includes(k)); }
   // 参加者・部屋主どちらの変更もここを通す
   edit(pid, m) {
     const p = this.players.find(q => q.pid === pid); if (!p) return;

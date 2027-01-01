@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id), KEYS = { fire: '左クリック', alt: '右クリック', shift: 'Shift', e: 'E', q: 'Q' };
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const save = (() => { try { return JSON.parse(localStorage.getItem('topwatch') || '{}'); } catch { return {}; } })();
-  const set = { hero: HEROES[save.hero] ? save.hero : 'ren', mode: MODES[save.mode] ? save.mode : 'control', diff: DIFFS[save.diff] ? save.diff : 'easy', vol: save.vol ?? .5, xc: /^#[0-9a-f]{6}$/i.test(save.xc) ? save.xc : '#ffffff', xw: save.xw >= 1 && save.xw <= 8 ? +save.xw : 2.5 };
+  const set = { hero: PICK_IDS.includes(save.hero) ? save.hero : 'ren', mode: MODES[save.mode] ? save.mode : 'control', diff: DIFFS[save.diff] ? save.diff : 'easy', vol: save.vol ?? .5, xc: /^#[0-9a-f]{6}$/i.test(save.xc) ? save.xc : '#ffffff', xw: save.xw >= 1 && save.xw <= 8 ? +save.xw : 2.5 };
   const store = () => { try { localStorage.setItem('topwatch', JSON.stringify(set)); } catch { /* 保存できなくても遊べる */ } };
   const R = new Renderer($('view')); Sound.vol = set.vol; $('vol').value = set.vol;
   let room = null, hosting = false, snapN = 0, snapT = 0, out = [], g = new Game({ attract: true }), playing = false, paused = false, acc = 0, last = performance.now(), over = 0;
@@ -11,7 +11,7 @@
 
   // ---- メニュー ----
   const pickBtn = (id, on, act) => { const b = el('button', 'pick'); b.style.setProperty('--c', HEROES[id].color); b.append(el('canvas'), HEROES[id].name); b.setAttribute('aria-pressed', on); b.onclick = act; b.dataset.id = id; return b; };
-  for (const r in ROLES) { const f = el('fieldset'); f.append(el('legend', '', ROLES[r])); HERO_IDS.filter(k => HEROES[k].role === r).forEach(k => f.append(pickBtn(k, false, () => room ? want({ hero: k }) : choose(k)))); $('roster').append(f); }
+  for (const r in ROLES) { const f = el('fieldset'); f.append(el('legend', '', ROLES[r])); PICK_IDS.filter(k => HEROES[k].role === r).forEach(k => f.append(pickBtn(k, false, () => room ? want({ hero: k }) : choose(k)))); $('roster').append(f); }
   function seg(box, data, key, after) { for (const k in data) { const b = el('button', '', data[k].name); b.setAttribute('role', 'radio'); b.onclick = () => { if (room && !room.isHost) return; set[key] = k; upd(); store(); if (room) { Object.assign(room.info, { mode: set.mode, diff: set.diff }); room.share(); } }; b.dataset.k = k; $(box).append(b); } const upd = () => { for (const b of $(box).children) b.setAttribute('aria-checked', b.dataset.k === set[key]); after && after(); }; upd(); segs.push(upd); }
   const segs = []; seg('modes', MODES, 'mode', () => { $('mdesc').textContent = MODES[set.mode].desc; });
   seg('diffs', Object.fromEntries(Object.entries(DIFFS).map(([k, v]) => [k, { name: '敵: ' + v.name }])), 'diff');
@@ -76,7 +76,7 @@
     room() { if (room && !room.isHost && room.info && MODES[room.info.mode] && DIFFS[room.info.diff]) { set.mode = room.info.mode; set.diff = room.info.diff; segs.forEach(f => f()); } drawRoom(); },
     joined(L) { if (!hosting) return; const p = room.players.find(q => q.pid === L.pid), h = g.join(L.pid, p.name); if (!h) return; p.team = h.team; p.hero = h.id; room.share(); room.to(L.ev, { k: 'start', g: initFor(L.pid) }); toast(p.name + 'が参加した'); },
     left(pid) { if (hosting) { const h = g.heroes.find(q => q.pid === pid); if (h) toast(h.name + 'が抜けたので、AIが引き継ぐ'); g.leave(pid); } },
-    swap(pid, id) { const h = hosting && g.heroes.find(q => q.pid === pid); if (h && typeof id === 'string' && Object.hasOwn(HEROES, id) && g.canSwap(h) && g.swap(id, h)) keepHero(pid, id); },
+    swap(pid, id) { const h = hosting && g.heroes.find(q => q.pid === pid); if (h && typeof id === 'string' && PICK_IDS.includes(id) && g.canSwap(h) && g.swap(id, h)) keepHero(pid, id); },
     start(i) { start(new Mirror(i)); }, lobby() { if (playing) menu(); drawRoom(); },
     snap(s) { if (playing && g.onSnap) g.onSnap(s, performance.now() / 1000); }, events(t, l) { if (playing && g.onEvents && Array.isArray(l)) g.onEvents(t, l); },
     fail(why) { room = null; forget(); if (playing) menu(); segs.forEach(f => f()); drawRoom(); showRoom(true); msg(why); },
@@ -118,7 +118,7 @@
   }
   function openSwap() {
     if (!playing || over || paused) return; if (!g.canSwap()) { toast('ヒーロー変更はスポーン内か復活待ちのときだけ'); return; }
-    $('swaps').replaceChildren(...HERO_IDS.filter(k => HEROES[k].role === g.player.def.role).map(k => pickBtn(k, k === g.player.id, () => { if (g.canSwap()) { if (g instanceof Mirror) room.send({ k: 'swap', id: k }); else if (g.swap(k)) { set.hero = k; store(); kitHud(); if (room) keepHero('host', k); } else toast('そのヒーローは味方が使っている'); } $('swap').hidden = true; }))); $('swap').hidden = false; mugs($('swap')); keys.clear();
+    $('swaps').replaceChildren(...PICK_IDS.filter(k => HEROES[k].role === g.player.def.role).map(k => pickBtn(k, k === g.player.id, () => { if (g.canSwap()) { if (g instanceof Mirror) room.send({ k: 'swap', id: k }); else if (g.swap(k)) { set.hero = k; store(); kitHud(); if (room) keepHero('host', k); } else toast('そのヒーローは味方が使っている'); } $('swap').hidden = true; }))); $('swap').hidden = false; mugs($('swap')); keys.clear();
   }
   $('swapx').onclick = () => { $('swap').hidden = true; }; $('deadswap').onclick = openSwap;
 
@@ -148,7 +148,7 @@
     I.fire = mouse.l; I.alt = mouse.r || k('Space'); I.shift = k('ShiftLeft') || k('ShiftRight'); I.e = k('KeyE'); I.q = k('KeyQ'); I.reload = k('KeyR');
     if (touch.on) {
       I.mx = I.mx || touch.mx; I.my = I.my || touch.my; for (const b of ['alt', 'shift', 'e', 'q']) I[b] = I[b] || !!touch.btn[b]; I.fire = I.fire || touch.fire;
-      let a = Math.atan2(touch.ay, touch.ax), best = .24; for (const e of g.enemies(p)) { const b = Math.atan2(e.y - p.y, e.x - p.x), d = Math.abs(angDiff(b, Math.atan2(touch.ay, touch.ax))); if (e.vis && d < best && dist(e, p) < 800) { best = d; a = b; } } I.ax = p.x + Math.cos(a) * 320; I.ay = p.y + Math.sin(a) * 320;
+      let a = Math.atan2(touch.ay, touch.ax), best = .24, aim = null; for (const e of g.enemies(p)) { const b = Math.atan2(e.y - p.y, e.x - p.x), d = Math.abs(angDiff(b, Math.atan2(touch.ay, touch.ax))); if (e.vis && d < best && dist(e, p) < (p.buff.scope > 0 ? 1400 : 800)) { best = d; a = b; aim = e; } } I.ax = p.x + Math.cos(a) * 320; I.ay = p.y + Math.sin(a) * 320; if (aim && p.id === 'beigun') { I.ax = aim.x; I.ay = aim.y; }
     } else [I.ax, I.ay] = R.toWorld(mouse.x, mouse.y);
   }
 
@@ -188,7 +188,7 @@
     txt('hpn', Math.ceil(p.hp + p.over)); txt('hpm', ' / ' + p.max); const tot = Math.max(p.max, p.hp + p.over); $('hpb').style.width = p.hp / tot * 100 + '%'; $('ovb').style.width = p.over / tot * 100 + '%'; $('me').classList.toggle('low', p.hp < p.max * .35);
     const u = Math.floor(p.ult / p.def.ultCost * 100); $('ult').classList.toggle('ok', u >= 100); const ral = p.id === 'yuujiro' ? Math.ceil(g.rally(p.team)) : 0; $('ult').classList.toggle('ral', ral > 0); txt('ultn', ral ? ral + '秒' : u >= 100 ? 'Q' : u + '%'); $('ultc').style.strokeDasharray = `${u} 100`;
     for (const k of ['shift', 'e', 'alt']) { const a = abs[k]; if (!a) continue; let v = p.cd[k] > .15 ? Math.ceil(p.cd[k]) : 0; if (p.id === 'tsubame' && k === 'shift') v = p.charges ? 0 : Math.ceil(3 - (p.chT || 0)); if (p.id === 'gardo' && k === 'alt' && p.barOff > 0) v = Math.ceil(p.barOff); if (a.v !== v) { a.v = v; a.c.hidden = !v; a.c.textContent = v || ''; a.t.dataset.cd = v || ''; }
-      let n = p.def.kit[k][0]; if (p.id === 'tsubame' && k === 'shift') n += ' ×' + p.charges; if (p.id === 'kohaku' && k === 'shift') n = p.song === 'heal' ? '♪ 回復の曲' : '♪ 加速の曲'; if (p.id === 'yuujiro' && k === 'e') n += ` ${g.summons(p.team).length}/${MAX_SUMMON}`; if (p.id === 'gardo' && k === 'alt') n += ' ' + Math.round(p.barHp); if (a.n !== n) { a.n = n; a.d.firstChild.textContent = n; a.t.textContent = n; } }
+      let n = p.def.kit[k][0]; if (p.id === 'tsubame' && k === 'shift') n += ' ×' + p.charges; if (p.id === 'kohaku' && k === 'shift') n = p.song === 'heal' ? '♪ 回復の曲' : '♪ 加速の曲'; if (p.id === 'yuujiro' && k === 'e') n += ` ${g.summons(p.team).length}/${MAX_SUMMON}`; if (p.id === 'ruri' && k === 'alt') { n += p.chT >= 100 ? ' 発射可' : ` ${Math.floor(p.chT)}%`; a.d.classList.toggle('rdy', p.chT >= 100); } if (p.id === 'misago' && k === 'alt') { n += p.buff.scope > 0 ? ' 中' : ''; a.d.classList.toggle('rdy', p.buff.scope > 0); } if (p.id === 'gardo' && k === 'alt') n += ' ' + Math.round(p.barHp); if (a.n !== n) { a.n = n; a.d.firstChild.textContent = n; a.t.textContent = n; } }
     if (p.def.ammo) { const s = p.reload ? '…' : String(Math.ceil(p.ammo)); if (abs.am !== s) { abs.am = s; abs.ammo.replaceChildren(s, el('small', '', '/' + p.def.ammo)); } }
     $('dead').hidden = !p.dead || over; if (p.dead) txt('deadt', `復活まで ${Math.max(1, Math.ceil(p.respawn))}`);
     const reg = g.heroes.filter(h => !h.summon), sg = reg.map(h => h.id).join(); if (kitOf !== p.id) kitHud(); if (sg !== sig || !teamEls.length) { sig = sg; teamEls = reg.map(h => { const d = el('div'), c = el('canvas'), i = el('i'); d.append(c, i); d.title = h.def.name; return { d, c, i, h }; }); for (const [b, T] of [['us', p.team], ['them', 1 - p.team]]) $(b).replaceChildren(...teamEls.filter(x => x.h.team === T).map(x => x.d)); teamEls.forEach(x => portrait(x.c, x.h.id, x.h.team === p.team ? 0 : 1, 1.05)); }
