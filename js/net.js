@@ -1,6 +1,6 @@
 // オンライン対戦の通信。部屋主の端末がゲームを計算し、参加者は操作を送って結果を受け取る。
 // 画面には触らない。encodeSnap と Mirror は Node だけでも動く。
-const NET_VER = 14, SNAP_HZ = 20, VIEW_DELAY = .11, BTN = ['alt', 'shift', 'e', 'q', 'reload'];
+const NET_VER = 15, SNAP_HZ = 20, VIEW_DELAY = .11, BTN = ['alt', 'shift', 'e', 'q', 'reload'];
 const WORLD_IDS = Object.keys(MAPS), PHASES = ['setup', 'play', 'end', 'over'], PROJ = ['arrow', 'water', 'note', 'rocket', 'bomb', 'fire', 'meteor', 'hook', 'barrel', 'orb', 'firework', 'ember', 'shock', 'nail', 'disc', 'shuriken', 'seed', 'bud', 'root', 'needle', 'shockwave'], ZONES = ['field', 'dome', 'burn', 'tree', 'ward', 'whirl', 'rain', 'turret'], BUFFS = ['slow', 'mark', 'power', 'guard', 'cloak', 'blade', 'haste', 'breath'], CART = ['idle', 'push', 'contested'];
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
 

@@ -159,7 +159,7 @@ class Game {
   vanish(h) { h.dead = true; h.hp = 0; h.gone = 9; this.ev('summon', { x: h.x, y: h.y, src: h.owner }); } // 時間切れ。倒されたことにはしない
   callAll(h) { // 全員集合: 友軍召喚の3人とは別枠
     for (const q of this.heroes) if (q.ttl && q.team === h.team && !q.dead) this.vanish(q);
-    const ids = [...BOT_IDS].sort(() => Math.random() - .5); for (let i = 0; i < RALLY.n; i++) this.call(h, ids[i], h.aim + (i + .5) / RALLY.n * TAU, i % 2 ? 165 : 100).ttl = RALLY.t;
+    const ids = [...BOT_IDS].sort(() => Math.random() - .5); for (let i = 0; i < RALLY.n; i++) this.call(h, ids[i], h.aim + (i + .5) / RALLY.n * TAU, 120).ttl = RALLY.t;
   }
   add(id, team, human) {
     const h = { uid: this.uid++, team, human, k: 0, d: 0, a: 0, dmg: 0, heal: 0, input: noInput(), prev: noInput(), ult: 0 };
@@ -308,7 +308,7 @@ class Game {
   kill(h, src, o = {}) {
     if (!src || src === h) { let b = -6; for (const [s, t] of h.hurtBy) if (this.t - t < 6 && t > b) { b = t; src = s; } }
     h.hp = 0; h.dead = true; h.over = 0; h.d++; h.respawn = this.escort ? (h.team === this.atkTeam ? 6 : 8) : 7; h.killer = src; h.barrier = false; h.act = null; h.beam = null; h.buff = {}; h.fell = !!o.fall; h.draw = 0; h.pT = 0;
-    if (h.summon) h.respawn = 99; if (src && src !== h) { (src.owner || src).k++; src.ult += 60; }
+    if (h.summon) h.respawn = 99; if (src && src !== h) { (src.owner || src).k++; if (!src.def.ownUlt) src.ult += 60; }
     for (const [s, t] of h.hurtBy) if (s !== src && this.t - t < 6 && s.team !== h.team) s.a++;
     if (src) for (const s of this.heroes) if (s.team === src.team && s !== src && s.healed && this.t - (s.healed.get(src) || -9) < 3) s.a++;
     this.feed.push({ src, h, sid: src && src.id, hid: h.id, t: this.t, fall: o.fall }); if (this.feed.length > 5) this.feed.shift();
@@ -403,7 +403,8 @@ class Game {
     for (const k in h.buff) h.buff[k] = Math.max(0, h.buff[k] - dt);
     for (const k of ['fireCd', 'stun', 'invuln', 'reveal', 'flash', 'swing', 'healT', 'barOff']) h[k] = Math.max(0, h[k] - dt);
     if (h.over > 0) { h.overT -= dt; if (h.overT <= 0) h.over = Math.max(0, h.over - 110 * dt); }
-    if (this.phase === 'play') h.ult += 5.5 * dt; h.ult = Math.min(h.ult, h.def.ultCost);
+    if (this.phase === 'play' && !h.def.ownUlt) h.ult += 5.5 * dt; // ownUlt は自分の攻撃が当たったときだけ
+    h.ult = Math.min(h.ult, h.def.ultCost);
     if (this.t - h.lastHit > 5) this.healHero(h, 22 * dt, null, true);
     const home = this.spawnOf(h.team); if (inRect(h.x, h.y, home, 10)) this.healHero(h, 250 * dt, null, true);
     if (h.human || h.stun <= 0) h.aim = Math.atan2(I.ay - h.y, I.ax - h.x);

@@ -126,11 +126,11 @@ const HEROES = {
   yuujiro: { // わざと強すぎるキャラ。noBot=AIは選ばない
     name: 'ユウジロー', en: 'YUUJIRO', role: 'dps', hp: 400, speed: 205, r: 22, color: '#8c2f39', pref: 120, noBot: true,
     tag: '拳ひとつで戦場をひっくり返す規格外の男',
-    line: '者ども、出番だ!', ammo: 0, ultCost: 3000,
+    line: '者ども、出番だ!', ownUlt: true, ammo: 0, ultCost: 3000,
     kit: {
       fire: ['剛拳', '拳の直撃は超高威力。続けて衝撃波が飛ぶ'],
       e: ['友軍召喚', 'ランダムなヒーローを、3人そろうまで呼び出す。倒されるまで戦い続ける', 12],
-      q: ['全員集合', '20秒間だけ、ランダムなヒーローを10人呼び出す'],
+      q: ['全員集合', '20秒間だけ、ランダムなヒーローを5人呼び出す。ゲージは自分の攻撃だけでたまる'],
     },
   },
   minamo: {
@@ -182,7 +182,7 @@ const HEROES = {
     },
   },
 };
-const HERO_IDS = Object.keys(HEROES), BOT_IDS = HERO_IDS.filter(k => !HEROES[k].noBot), MAX_SUMMON = 3, RALLY = { n: 10, t: 20 };
+const HERO_IDS = Object.keys(HEROES), BOT_IDS = HERO_IDS.filter(k => !HEROES[k].noBot), MAX_SUMMON = 3, RALLY = { n: 5, t: 20 };
 
 // 壁: [x, y, 幅, 高さ, 種類]
 //   h=高い建物(視線も弾も遮る) l=低い遮蔽物(弾だけ遮る) w=水(歩けない、吹き飛ばされると落下)
