@@ -15,9 +15,10 @@
   function seg(box, data, key, after) { for (const k in data) { const b = el('button', '', data[k].name); b.setAttribute('role', 'radio'); b.onclick = () => { if (room && !room.isHost) return; set[key] = k; upd(); store(); if (room) { Object.assign(room.info, { mode: set.mode, diff: set.diff }); room.share(); } }; b.dataset.k = k; $(box).append(b); } const upd = () => { for (const b of $(box).children) b.setAttribute('aria-checked', b.dataset.k === set[key]); after && after(); }; upd(); segs.push(upd); }
   const segs = []; seg('modes', MODES, 'mode', () => { $('mdesc').textContent = MODES[set.mode].desc; });
   seg('diffs', Object.fromEntries(Object.entries(DIFFS).map(([k, v]) => [k, { name: '敵: ' + v.name }])), 'diff');
+  const spd = h => clamp(Math.round((h.speed - 133) / 17), 1, 5); // 速さの5段階表示
   function choose(id) {
     set.hero = id; store(); const h = HEROES[id]; document.documentElement.style.setProperty('--hero', h.color);
-    $('role').textContent = ROLES[h.role] + ' / HP ' + h.hp; $('hname').textContent = h.name; $('tag').textContent = h.tag;
+    $('role').textContent = ROLES[h.role] + ' / HP ' + h.hp + ' / 速さ ' + '●●●●●○○○○○'.slice(5 - spd(h), 10 - spd(h)); $('hname').textContent = h.name; $('tag').textContent = h.tag;
     $('abils').replaceChildren(...Object.entries(h.kit).map(([k, a]) => { const d = el('div'), t = el('dt', '', KEYS[k]), x = el('dd'); x.append(el('b', '', a[0]), a[1]); d.append(t, x); return d; }));
     for (const b of document.querySelectorAll('#roster .pick')) b.setAttribute('aria-pressed', b.dataset.id === id);
     portrait($('big'), id, 0, 1.08, -.6);

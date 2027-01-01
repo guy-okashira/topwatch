@@ -8,7 +8,7 @@ const Sound = {
   ask() { if (this.ctx && this.ctx.state === 'running') [660, 880].forEach((f, i) => this.tone(f, f, .18, .2, 'triangle', i * .13)); },
   event(e, me) {
     if (!this.ctx || !this.vol || this.ctx.state !== 'running') return; let v = 1; if (e.x !== undefined && me) { v = clamp(1 - dist(e, me) / 1000, 0, 1) ** 1.5; if (v < .03) return; } if (e.h && e.h !== me && e.type !== 'ult' && e.type !== 'kill') v *= .55;
-    const now = this.ctx.currentTime, key = e.type + (e.kind || ''), gap = { tracer: .04, zap: .07, hurt: .05, block: .06 }[e.type] || .02; if (now - (this.last[key] || 0) < gap && e.h !== me) return; this.last[key] = now;
+    const now = this.ctx.currentTime, key = e.type + (e.kind || ''), gap = { tracer: .04, thread: .1, zap: .07, hurt: .05, block: .06 }[e.type] || .02; if (now - (this.last[key] || 0) < gap && e.h !== me) return; this.last[key] = now;
     switch (e.type) {
       case 'tracer': this.noise(e.thin ? 3800 : 2400, 400, .07, .16 * v); this.tone(e.thin ? 620 : 380, 110, .06, .11 * v, 'square'); break;
       case 'bow': this.noise(2600, 700, .12, .14 * v, 'bandpass'); this.tone(240, 90, .14, .2 * v); break;
@@ -23,7 +23,7 @@ const Sound = {
       case 'hurt': if (e.src === me && e.h !== me) this.tone(e.crit ? 1500 : 950, e.crit ? 1300 : 800, .05, e.crit ? .16 : .09, 'square'); else if (e.h === me) this.noise(900, 250, .09, .16); break;
       case 'kill': if (e.src === me) { this.tone(620, 620, .1, .2); this.tone(930, 930, .22, .2, 'triangle', .09); } else if (e.h === me) { this.tone(300, 60, .6, .3, 'sawtooth'); } else this.tone(200, 90, .2, .12 * v); break;
       case 'block': this.tone(1300, 700, .06, .06 * v, 'sine'); break; case 'break': this.noise(5000, 800, .4, .25 * v, 'highpass'); break;
-      case 'blink': this.tone(400, 1500, .12, .16 * v, 'sine'); break; case 'cast': this.tone(520, 720, .1, .08 * v); break; case 'sonar': this.tone(880, 860, .5, .15 * v, 'sine'); break;
+      case 'blink': this.tone(400, 1500, .12, .16 * v, 'sine'); break; case 'cast': this.tone(520, 720, .1, .08 * v); break; case 'sonar': this.tone(880, 860, .5, .15 * v, 'sine'); break; case 'thread': this.tone(700, 1050, .16, .12 * v, 'sine'); break; case 'bloom': [523, 784].forEach((f, i) => this.tone(f, f * 1.1, .2, .1 * v, 'triangle', i * .05)); break;
       case 'pack': case 'revive': [523, 659, 784].forEach((f, i) => this.tone(f, f, .18, .13 * v, 'triangle', i * .06)); break;
       case 'reload': if (e.h === me) this.noise(3000, 1500, .05, .12, 'bandpass'); break; case 'splash': this.noise(1800, 300, .6, .4 * v); break;
       case 'ult': { const mine = !me || e.h.team === me.team, own = e.h === me; if (me) { this.tone(own ? 130 : 95, 34, .7, own ? .6 : .4, 'sine'); this.noise(300, 5200, .45, own ? .3 : .18, 'bandpass'); } (mine ? [392, 523, 659, 784] : [233, 277, 349, 466]).forEach((f, i) => this.tone(f, f * 1.01, .7, .13, 'sawtooth', i * .07)); break; }
