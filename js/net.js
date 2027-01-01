@@ -55,6 +55,7 @@ class Mirror extends Game {
   tick(dt) { // 1/60秒ごと。送る内容を返す
     const p = this.player, I = p.input; this.seq++; BTN.forEach((k, i) => { if (I[k] && !this.was[k]) this.cnt[i] = (this.cnt[i] + 1) % 1000; this.was[k] = I[k]; });
     this.pend.push([this.seq, { mx: I.mx, my: I.my }, dt]); if (this.pend.length > 60) this.pend.shift();
+    if (!p.dead && !(p.act && p.act.type === 'busy')) p.aim = Math.atan2(I.ay - p.y, I.ax - p.x); // 向きも待たずに変える
     if (!p.dead && !this.busy) this.walk(p, I, p.sp || 0, dt); const k = Math.exp(-13 * dt); this.ex *= k; this.ey *= k;
     return { s: this.seq, x: r2(+I.mx), y: r2(+I.my), a: r1(I.ax), b: r1(I.ay), f: +!!I.fire, h: BTN.reduce((m, q, i) => m | (I[q] ? 1 << i : 0), 0), c: this.cnt, v: r3(this.viewAt || 0) };
   }
@@ -77,7 +78,7 @@ class Mirror extends Game {
     const id = HERO_IDS[A[1]], F = A[7]; if (id && id !== h.id) { h.id = id; h.def = HEROES[id]; h.r = h.def.r; h.max = h.def.hp; }
     h.dead = !!(F & 1); h.fell = !!(F & 2); h.stun = F & 4 ? 1 : 0; h.invuln = F & 8 ? 1 : 0; h.reveal = F & 16 ? 1 : 0; h.buff.rage = F & 32 ? 1 : 0; h.buff.visor = F & 64 ? 1 : 0; h.buff.tide = F & 128 ? 1 : 0; h.buff.amp = F & 256 ? 1 : 0; h.song = F & 512 ? 'speed' : 'heal'; h.barrier = !!(F & 1024); h.fireCd = F & 4096 ? 1 : 0; h.human = !!(F & 8192);
     if (!mine) h.input.fire = !!(F & 2048);[h.hp, h.over, h.ult, h.ammo] = [A[8], A[9], A[10], A[11]]; h.reload = A[12]; h.cd.alt = A[13]; h.cd.shift = A[14]; h.cd.e = A[15]; h.charges = A[16]; h.chT = A[17]; h.draw = A[18]; h.barHp = A[19]; h.barOff = A[20]; h.respawn = A[21];
-    h.act = A[26] ? { type: 'revive', who: this.by.get(A[26][0]), t: A[26][1], T: 1.1 } : F & 16384 ? { type: A[25] > 0 ? 'leap' : 'busy', z: A[25] } : null; if (h.act && h.act.type === 'revive' && !h.act.who) h.act = null;
+    h.act = A[26] ? { type: 'revive', who: this.by.get(A[26][0]), t: A[26][1], T: 1.1 } : F & 16384 ? { type: A[25] > 0 ? 'leap' : 'busy', z: A[25] } : null; if (h.act && h.act.type === 'revive' && !h.act.who) h.act = null; if (mine && h.act && h.act.type === 'busy') h.aim = A[6]; // 突進中などは部屋主の計算に合わせる
     h.beam = A[27] ? this.by.get(A[27]) : null; h.zap = A[28] ? A[28].map(u => this.by.get(u)).filter(Boolean) : null;
   }
 }
