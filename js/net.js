@@ -1,12 +1,12 @@
 // オンライン対戦の通信。部屋主の端末がゲームを計算し、参加者は操作を送って結果を受け取る。
 // 画面には触らない。encodeSnap と Mirror は Node だけでも動く。
-const NET_VER = 11, SNAP_HZ = 20, VIEW_DELAY = .11, BTN = ['alt', 'shift', 'e', 'q', 'reload'];
+const NET_VER = 12, SNAP_HZ = 20, VIEW_DELAY = .11, BTN = ['alt', 'shift', 'e', 'q', 'reload'];
 const WORLD_IDS = Object.keys(MAPS), PHASES = ['setup', 'play', 'end', 'over'], PROJ = ['arrow', 'water', 'note', 'rocket', 'bomb', 'fire', 'meteor', 'hook', 'barrel', 'orb', 'firework', 'ember', 'shock', 'nail', 'disc', 'shuriken', 'seed', 'bud', 'root', 'needle', 'shockwave'], ZONES = ['field', 'dome', 'burn', 'tree', 'ward', 'whirl', 'rain', 'turret'], BUFFS = ['slow', 'mark', 'power', 'guard', 'cloak', 'blade', 'haste', 'breath'], CART = ['idle', 'push', 'contested'];
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
 
-function encodeSnap(g, n) { // 1回分の全状態。欠けても次の1回で追いつける
+function encodeSnap(g, n, gid = 0) { // 1回分の全状態。欠けても次の1回で追いつける。g=何試合目か
   return {
-    n, t: r3(g.t), r: g.round, w: WORLD_IDS.indexOf(g.world.id), ph: PHASES.indexOf(g.phase), pt: r2(g.phaseT), ot: +g.overtime, wi: g.wins, mw: g.matchWinner ?? -1, tm: r1(g.time || 0),
+    n, g: gid, t: r3(g.t), r: g.round, w: WORLD_IDS.indexOf(g.world.id), ph: PHASES.indexOf(g.phase), pt: r2(g.phaseT), ot: +g.overtime, wi: g.wins, mw: g.matchWinner ?? -1, tm: r1(g.time || 0),
     P: g.point && !g.escort ? [g.point.owner, r3(g.point.cap), g.point.capTeam, r1(g.point.pct[0]), r1(g.point.pct[1]), +g.point.open, +g.point.contested] : 0,
     C: g.escort ? [r1(g.cart.s), +g.cart.check, CART.indexOf(g.cart.state), +!!g.cart.back] : 0,
     H: g.heroes.map(h => {
@@ -27,11 +27,12 @@ class Mirror extends Game {
     for (const [uid, i, team, name] of init.heroes) { const h = this.add(HERO_IDS[i], team, false); h.uid = uid; h.name = name; }
     this.by = new Map(this.heroes.map(h => [h.uid, h])); this.player = this.by.get(init.you); this.player.human = true;
     this.cart = undefined; this.point = undefined; this.setWorld(init.world); this.phase = 'setup'; this.phaseT = 5; for (const h of this.heroes) this.place(h);
-    this.buf = []; this.queue = []; this.pend = []; this.seq = 0; this.cnt = [0, 0, 0, 0, 0]; this.was = {}; this.ex = this.ey = 0; this.lastN = -1; this.fresh = true;
+    this.buf = []; this.queue = []; this.pend = []; this.seq = 0; this.cnt = [0, 0, 0, 0, 0]; this.was = {}; this.ex = this.ey = 0; this.lastN = -1; this.fresh = true; this.gid = init.id;
   }
   setWorld(i) { this.world = new World(WORLD_IDS[i]); this.wi = i; this.proj = []; this.zones = []; this.bombs = []; if (this.escort) this.cart = { s: 0, ...this.world.at(0), check: false, state: 'idle' }; else { const [x, y, r] = this.world.map.point; this.point = { x, y, r, owner: -1, cap: 0, capTeam: -1, pct: [0, 0] }; } }
   onSnap(s, now) {
-    if (!s || !Array.isArray(s.H) || s.n <= this.lastN) return; this.lastN = s.n; s.at = now;
+    if (!s || !Array.isArray(s.H) || s.g !== this.gid || s.n <= this.lastN) return; // 前の試合の遅れて届いた分は使わない
+    this.lastN = s.n; s.at = now;
     const o = s.t - now; if (this.off === undefined || Math.abs(o - this.off) > .6) this.off = o; else this.off += (o - this.off) * .06;
     this.buf.push(s); if (this.buf.length > 30) this.buf.shift(); this.own(s);
   }
@@ -57,7 +58,7 @@ class Mirror extends Game {
     this.pend.push([this.seq, { mx: I.mx, my: I.my }, dt]); if (this.pend.length > 60) this.pend.shift();
     if (!p.dead && !(p.act && p.act.type === 'busy')) p.aim = Math.atan2(I.ay - p.y, I.ax - p.x); // 向きも待たずに変える
     if (!p.dead && !this.busy) this.walk(p, I, p.sp || 0, dt); const k = Math.exp(-13 * dt); this.ex *= k; this.ey *= k;
-    return { s: this.seq, x: r2(+I.mx), y: r2(+I.my), a: r1(I.ax), b: r1(I.ay), f: +!!I.fire, h: BTN.reduce((m, q, i) => m | (I[q] ? 1 << i : 0), 0), c: this.cnt, v: r3(this.viewAt || 0) };
+    return { g: this.gid, s: this.seq, x: r2(+I.mx), y: r2(+I.my), a: r1(I.ax), b: r1(I.ay), f: +!!I.fire, h: BTN.reduce((m, q, i) => m | (I[q] ? 1 << i : 0), 0), c: this.cnt, v: r3(this.viewAt || 0) };
   }
   view(now, dt) { // 少し過去の時点を、前後2回分の状態から補間して描く
     const B = this.buf; if (!B.length) return; const T = now + this.off - VIEW_DELAY; while (B.length > 2 && B[1].t <= T) B.shift();
@@ -89,18 +90,18 @@ class Mirror extends Game {
 const isNum = (v, a = -1e7, b = 1e7) => typeof v === 'number' && v >= a && v <= b, isInt = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v), only = (m, keys) => Object.keys(m).every(k => keys.includes(k)), isHero = v => typeof v === 'string' && Object.hasOwn(HEROES, v);
 const nums = (a, n, lo, hi) => Array.isArray(a) && a.length === n && a.every(v => isNum(v, lo, hi)), list = (a, max, f) => Array.isArray(a) && a.length <= max && a.every(f);
-const okInput = m => only(m, ['s', 'x', 'y', 'a', 'b', 'f', 'h', 'c', 'v']) && isInt(m.s, 1, 1e9) && isNum(m.x, -1, 1) && isNum(m.y, -1, 1) && isNum(m.a, -3e4, 3e4) && isNum(m.b, -3e4, 3e4) && isInt(m.f, 0, 1) && isInt(m.h, 0, 31) && isNum(m.v) && Array.isArray(m.c) && m.c.length === 5 && m.c.every(v => isInt(v, 0, 999));
+const okInput = m => only(m, ['g', 's', 'x', 'y', 'a', 'b', 'f', 'h', 'c', 'v']) && isInt(m.g, 0, 1e6) && isInt(m.s, 1, 1e9) && isNum(m.x, -1, 1) && isNum(m.y, -1, 1) && isNum(m.a, -3e4, 3e4) && isNum(m.b, -3e4, 3e4) && isInt(m.f, 0, 1) && isInt(m.h, 0, 31) && isNum(m.v) && Array.isArray(m.c) && m.c.length === 5 && m.c.every(v => isInt(v, 0, 999));
 const GUEST_MSG = { // 参加者から受け取ってよいもの。ダメージ、HP、勝敗を伝える手段は最初から無い
   hi: m => only(m, ['k', 'ver', 'name', 'hero', 'code']) && isInt(m.ver, 0, 1e6) && typeof m.name === 'string' && m.name.length <= 24 && isHero(m.hero) && typeof m.code === 'string' && m.code.length <= 20,
   edit: m => only(m, ['k', 'team', 'hero']) && (m.team === undefined || isInt(m.team, 0, 1)) && (m.hero === undefined || isHero(m.hero)),
   swap: m => only(m, ['k', 'id']) && isHero(m.id), ping: m => only(m, ['k', 't']) && isNum(m.t, 0, 1e13),
 };
-const okSnap = s => isInt(s.n, 0, 1e9) && isNum(s.t, 0, 1e7) && isInt(s.r, 0, 99) && isInt(s.w, 0, WORLD_IDS.length - 1) && isInt(s.ph, 0, 3) && isNum(s.pt) && isInt(s.ot, 0, 1) && nums(s.wi, 2, 0, 9) && isInt(s.mw, -1, 1) && isNum(s.tm, 0, 9999) && (s.P === 0 || (nums(s.P, 7, -1, 100) && isInt(s.P[0], -1, 1) && isInt(s.P[2], -1, 1))) && (s.C === 0 || (nums(s.C, 4, 0, 1e5) && isInt(s.C[2], 0, 2)))
+const okSnap = s => isInt(s.n, 0, 1e9) && isInt(s.g, 0, 1e6) && isNum(s.t, 0, 1e7) && isInt(s.r, 0, 99) && isInt(s.w, 0, WORLD_IDS.length - 1) && isInt(s.ph, 0, 3) && isNum(s.pt) && isInt(s.ot, 0, 1) && nums(s.wi, 2, 0, 9) && isInt(s.mw, -1, 1) && isNum(s.tm, 0, 9999) && (s.P === 0 || (nums(s.P, 7, -1, 100) && isInt(s.P[0], -1, 1) && isInt(s.P[2], -1, 1))) && (s.C === 0 || (nums(s.C, 4, 0, 1e5) && isInt(s.C[2], 0, 2)))
   && list(s.H, 10 + MAX_SUMMON * 4, a => Array.isArray(a) && a.length === 32 && isInt(a[31], 0, 3) && isInt(a[30], 0, 255) && isInt(a[1], 0, HERO_IDS.length - 1) && isInt(a[7], 0, 65535) && a.every((v, i) => i === 26 ? v === 0 || nums(v, 2) : i === 28 ? v === 0 || (Array.isArray(v) && list(v, 10, u => isNum(u))) : isNum(v)))
   && list(s.J, 400, a => nums(a, 10) && isInt(a[1], 0, PROJ.length - 1) && isNum(a[7], 0, 200)) && list(s.Z, 60, a => nums(a, 8) && isInt(a[0], 0, ZONES.length - 1) && isInt(a[6], 0, 1) && isNum(a[3], 1, 1000)) && list(s.B, 40, a => nums(a, 2)) && list(s.K, 40, v => isNum(v, 0, 99)) && (s.S === 0 || list(s.S, 10, a => Array.isArray(a) && a.length === 6 && nums(a.slice(0, 5), 5) && typeof a[5] === 'string' && a[5].length <= 24));
 const EV_TYPES = new Set('round go open captured check overtime roundend over ult cast reload kill hurt heal boom quake swing zap bolt tracer wave sonar block break spark blink spawn revive pack splash stick hit bow water note bloom thread punch smack summon'.split(' '));
 const okEvents = m => isNum(m.t, 0, 1e7) && list(m.e, 800, e => isObj(e) && EV_TYPES.has(e.type) && Object.entries(e).every(([k, v]) => k === 'h' || k === 'src' ? isInt(v, 0, 1e6) : k === 'team' ? isInt(v, 0, 1) : k === 'r' ? isNum(v, 0, 2000) : typeof v === 'string' ? v.length <= 16 : typeof v === 'boolean' || isNum(v)));
-const okStart = g => isObj(g) && Object.hasOwn(MODES, g.mode) && Object.hasOwn(DIFFS, g.diff) && isInt(g.world, 0, WORLD_IDS.length - 1) && list(g.heroes, 10, a => Array.isArray(a) && a.length === 4 && isInt(a[0], 1, 1e6) && isInt(a[1], 0, HERO_IDS.length - 1) && isInt(a[2], 0, 1) && typeof a[3] === 'string' && a[3].length <= 24) && g.heroes.some(a => a[0] === g.you) && (g.mode === 'control') === !MAPS[WORLD_IDS[g.world]].path;
+const okStart = g => isObj(g) && isInt(g.id, 0, 1e6) && Object.hasOwn(MODES, g.mode) && Object.hasOwn(DIFFS, g.diff) && isInt(g.world, 0, WORLD_IDS.length - 1) && list(g.heroes, 10, a => Array.isArray(a) && a.length === 4 && isInt(a[0], 1, 1e6) && isInt(a[1], 0, HERO_IDS.length - 1) && isInt(a[2], 0, 1) && typeof a[3] === 'string' && a[3].length <= 24) && g.heroes.some(a => a[0] === g.you) && (g.mode === 'control') === !MAPS[WORLD_IDS[g.world]].path;
 const okRoom = m => isObj(m.info) && Object.hasOwn(MODES, m.info.mode) && Object.hasOwn(DIFFS, m.info.diff) && isInt(m.info.max, 2, 10) && typeof m.info.locked === 'boolean' && list(m.players, 10, p => isObj(p) && typeof p.pid === 'string' && p.pid.length <= 8 && typeof p.name === 'string' && p.name.length <= 24 && isInt(p.team, 0, 1) && isHero(p.hero));
 class Bucket { // 一定時間に受け取る数の上限
   constructor(rate, burst) { this.rate = rate; this.burst = this.n = burst; this.t = performance.now(); }
@@ -110,7 +111,7 @@ class Bucket { // 一定時間に受け取る数の上限
 // 部屋主側: 検査を通った操作を、そのヒーローに渡す
 class RemotePad {
   constructor() { this.m = null; this.c = null; this.n = [0, 0, 0, 0, 0]; this.seq = 0; this.age = 0; }
-  take(m) { if (!isObj(m) || !okInput(m)) return false; if (m.s <= this.seq) return true; if (this.c) m.c.forEach((v, i) => { if (v !== this.c[i]) this.n[i] = 1; }); this.c = m.c; this.m = m; this.seq = m.s; this.age = 0; return true; }
+  take(m, gid) { if (!isObj(m) || !okInput(m)) return false; if (m.g !== gid) return true; /* 前の試合の操作が遅れて届いたもの */ if (m.s <= this.seq) return true; if (this.c) m.c.forEach((v, i) => { if (v !== this.c[i]) this.n[i] = 1; }); this.c = m.c; this.m = m; this.seq = m.s; this.age = 0; return true; }
   apply(h) {
     const m = this.m, I = h.input; if (!m) return; this.age++; if (this.age > 90) { h.input = noInput(); return; }
     I.mx = m.x; I.my = m.y; I.ax = m.a; I.ay = m.b; I.fire = !!m.f; h.viewT = m.v;
@@ -169,7 +170,7 @@ class Room {
     if (this.links.get(L.peer) !== L) return;
     if (!L[label + 'B'].take()) { if (++L.over > 300) this.drop(L.peer, '通信量が多すぎるため切断しました。'); return; }
     let m = null; if (typeof d === 'string' && d.length <= 400) try { m = JSON.parse(d); } catch { /* 下で捨てる */ }
-    const ok = isObj(m) && (label === 'st' ? !L.in || L.pad.take(m) : typeof m.k === 'string' && Object.hasOwn(GUEST_MSG, m.k) && GUEST_MSG[m.k](m));
+    const ok = isObj(m) && (label === 'st' ? !L.in || L.pad.take(m, this.gid) : typeof m.k === 'string' && Object.hasOwn(GUEST_MSG, m.k) && GUEST_MSG[m.k](m));
     if (!ok) { if (++L.bad >= 20) this.drop(L.peer, '不正なデータが続いたため切断しました。'); return; }
     L.seen = performance.now(); if (label === 'ev') this.fromGuest(L, m);
   }

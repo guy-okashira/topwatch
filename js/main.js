@@ -83,8 +83,8 @@
   };
   const keepHero = (pid, id) => { const p = room.players.find(q => q.pid === pid); if (p) { p.hero = id; for (const q of room.players) if (q !== p && q.team === p.team && q.hero === id) q.hero = room.freeHero(q.team, q.hero, q.pid); } };
   const want = m => room.isHost ? room.edit('host', m) : room.send({ k: 'edit', ...m });
-  const initFor = pid => ({ mode: g.mode, diff: g.diff, world: WORLD_IDS.indexOf(g.world.id), heroes: g.heroes.filter(h => !h.summon).map(h => [h.uid, HERO_IDS.indexOf(h.id), h.team, h.name || '']), you: g.heroes.find(h => h.pid === pid).uid });
-  function hostStart() { if (!room || !room.isHost) return; const G = new Game({ mode: set.mode, diff: set.diff, players: room.players, me: 'host' }); hosting = true; snapN = 0; snapT = 0; out = []; hostLast = performance.now(); start(G); for (const L of room.links.values()) if (L.in) { L.pad = new RemotePad(); room.to(L.ev, { k: 'start', g: initFor(L.pid) }); } }
+  const initFor = pid => ({ id: room.gid, mode: g.mode, diff: g.diff, world: WORLD_IDS.indexOf(g.world.id), heroes: g.heroes.filter(h => !h.summon).map(h => [h.uid, HERO_IDS.indexOf(h.id), h.team, h.name || '']), you: g.heroes.find(h => h.pid === pid).uid });
+  function hostStart() { if (!room || !room.isHost) return; const G = new Game({ mode: set.mode, diff: set.diff, players: room.players, me: 'host' }); hosting = true; room.gid = (room.gid || 0) + 1; snapN = 0; snapT = 0; out = []; hostLast = performance.now(); start(G); for (const L of room.links.values()) if (L.in) { L.pad = new RemotePad(); room.to(L.ev, { k: 'start', g: initFor(L.pid) }); } }
   const forget = () => { $('code').value = ''; $('rcode').textContent = ''; hostNote = ''; $('asks').replaceChildren(); $('teams').replaceChildren(); if (location.hash) history.replaceState(null, '', location.pathname + location.search); };
   function leave() { const r = room; room = null; if (r) r.close(); forget(); if (playing) menu(); drawRoom(); msg(''); }
   // 参加の申し込み(部屋主だけ。試合中も出る)と、部屋の管理
@@ -206,7 +206,7 @@
   const STEP = 1 / 60; let inN = false, lastH = 0, lastF = 0, hostLast = 0;
   function hostRun(now) { // 部屋主: 計算して全員に配る。タブが裏でも止めない
     acc = Math.min(acc + Math.min(1, (now - hostLast) / 1000), 1); hostLast = now;
-    while (acc >= STEP) { acc -= STEP; playerInput(); for (const L of room.links.values()) if (L.in) { const h = g.heroes.find(q => q.pid === L.pid); if (h) L.pad.apply(h); } const k = g.events.length; g.step(STEP); out.push(...g.events.slice(k)); snapT += STEP; if (snapT >= 1 / SNAP_HZ) { snapT -= 1 / SNAP_HZ; if (out.length) { room.all({ k: 'ev', t: g.t, e: encodeEvents(out) }); out = []; } room.all(encodeSnap(g, snapN++), true); } }
+    while (acc >= STEP) { acc -= STEP; playerInput(); for (const L of room.links.values()) if (L.in) { const h = g.heroes.find(q => q.pid === L.pid); if (h) L.pad.apply(h); } const k = g.events.length; g.step(STEP); out.push(...g.events.slice(k)); snapT += STEP; if (snapT >= 1 / SNAP_HZ) { snapT -= 1 / SNAP_HZ; if (out.length) { room.all({ k: 'ev', t: g.t, e: encodeEvents(out) }); out = []; } room.all(encodeSnap(g, snapN++, room.gid), true); } }
   }
   try { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),33)'], { type: 'text/javascript' }))); w.onmessage = () => { if (document.hidden && hosting && room) { hostRun(performance.now()); if (g.events.length > 200) g.events.splice(0, 150); } }; } catch { /* 裏では遅くなるだけ */ }
   function frame(now) {
