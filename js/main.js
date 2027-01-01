@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id), KEYS = { fire: '左クリック', alt: '右クリック', shift: 'Shift', e: 'E', q: 'Q' };
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const save = (() => { try { return JSON.parse(localStorage.getItem('topwatch') || '{}'); } catch { return {}; } })();
-  const set = { hero: HEROES[save.hero] ? save.hero : 'ren', mode: MODES[save.mode] ? save.mode : 'control', diff: DIFFS[save.diff] ? save.diff : 'easy', vol: save.vol ?? .5 };
+  const set = { hero: HEROES[save.hero] ? save.hero : 'ren', mode: MODES[save.mode] ? save.mode : 'control', diff: DIFFS[save.diff] ? save.diff : 'easy', vol: save.vol ?? .5, xc: /^#[0-9a-f]{6}$/i.test(save.xc) ? save.xc : '#ffffff', xw: save.xw >= 1 && save.xw <= 8 ? +save.xw : 2.5 };
   const store = () => { try { localStorage.setItem('topwatch', JSON.stringify(set)); } catch { /* 保存できなくても遊べる */ } };
   const R = new Renderer($('view')); Sound.vol = set.vol; $('vol').value = set.vol;
   let room = null, hosting = false, snapN = 0, snapT = 0, out = [], g = new Game({ attract: true }), playing = false, paused = false, acc = 0, last = performance.now(), over = 0;
@@ -26,22 +26,42 @@
   choose(set.hero); mugs($('roster'));
   $('start').onclick = () => room ? hostStart() : start();
   function start(made) {
-    Sound.start(); g = made || new Game(set); hudCache = {}; sig = ''; playing = true; over = 0; acc = 0; keys.clear(); mouse.l = mouse.r = false; $('menu').hidden = true; $('hud').hidden = false; $('feed').replaceChildren(); $('ultline').replaceChildren(); $('toast').textContent = ''; document.body.classList.add('play'); document.activeElement.blur(); setPause(false); kitHud(); R.cam.x = g.player.x; R.cam.y = g.player.y;
+    Sound.start(); g = made || new Game(set); hudCache = {}; sig = ''; playing = true; over = 0; acc = 0; keys.clear(); mouse.l = mouse.r = false; $('menu').hidden = true; $('hud').hidden = false; $('feed').replaceChildren(); $('ultline').replaceChildren(); $('cutin').hidden = true; $('flash').className = ''; $('toast').textContent = ''; document.body.classList.add('play'); document.activeElement.blur(); setPause(false); kitHud(); R.cam.x = g.player.x; R.cam.y = g.player.y;
   }
   function menu() { playing = false; hosting = false; out = []; $('lag').textContent = ''; g = new Game({ attract: true }); setPause(false); $('swap').hidden = true; $('board').hidden = true; $('hud').hidden = true; $('menu').hidden = false; document.body.classList.remove('play'); choose(set.hero); mugs($('roster')); }
 
   // ---- 一時停止・結果・ヒーロー変更 ----
-  const help = () => { const d = el('div', 'keys'), h = g.player.def; for (const [k, v] of [['WASD', '移動'], ['マウス', '狙う'], ...Object.entries(h.kit).map(([k, a]) => [KEYS[k], a[0]]), ['R', 'リロード'], ['H', 'ヒーロー変更(スポーン内・復活待ち)'], ['Tab', 'スコア表'], ['Esc / P', '一時停止']]) { const p = el('p'); p.append(el('b', '', k), v); d.append(p); } return d; };
-  function setPause(v, result) {
-    paused = v; $('pause').hidden = !v; if (!v) return; keys.clear(); mouse.l = mouse.r = false; $('board').hidden = true;
-    $('resume').hidden = !!(result && room && !room.isHost); $('quit').textContent = !room ? 'メニューへ戻る' : room.isHost ? '試合を終えて部屋へ' : '部屋を出る';
-    const won = result && g.matchWinner === g.player.team; $('ptitle').textContent = result ? (won ? '勝利!' : '敗北…') : room ? 'メニュー' : '一時停止'; $('resume').textContent = result ? 'もう一度' : '再開';
-    $('pbody').replaceChildren(...(result ? tables() : [help(), ...(room && room.isHost ? [manage()] : [])])); if (room && !room.isHost && result) $('pbody').append(el('p', '', '部屋主が次の試合を始めるのを待っています。')); $('resume').focus();
+  const help = () => { const d = el('div', 'keys'), h = playing ? g.player.def : HEROES[set.hero]; for (const [k, v] of [['WASD', '移動'], ['マウス', '狙う'], ...Object.entries(h.kit).map(([k, a]) => [KEYS[k], a[0]]), ['R', 'リロード'], ['H', 'ヒーロー変更'], ['Tab', 'スコア表'], ['Esc', 'オプション']]) { const p = el('p'); p.append(el('b', '', k), v); d.append(p); } return d; };
+  // オプションと結果は同じカードに出す。view: 'opt' か 'result'
+  let back = null;
+  function setPause(v, view = 'opt') {
+    if (v && !paused) back = document.activeElement; paused = v; $('pause').hidden = !v; $('menu').inert = v;
+    if (!v) { if (!playing && back && back.isConnected) back.focus(); return; }
+    keys.clear(); mouse.l = mouse.r = false; $('board').hidden = true; $('swap').hidden = true;
+    const result = view === 'result', guest = room && !room.isHost, won = over && g.matchWinner === g.player.team; $('pause').dataset.view = view;
+    $('ptitle').textContent = result ? (won ? '勝利!' : '敗北…') : 'オプション'; $('optBox').hidden = result; $('toOpt').hidden = !result;
+    $('resume').hidden = !!(result && guest); $('resume').textContent = result ? 'もう一度' : !playing ? '閉じる' : over ? '結果に戻る' : room ? '試合に戻る' : '再開';
+    $('quit').hidden = !playing; $('quit').textContent = !room ? 'メニューへ戻る' : room.isHost ? '試合を終えて部屋へ' : '部屋を出る';
+    $('pbody').replaceChildren(...(result ? tables() : [help(), ...(playing && room && room.isHost ? [manage()] : [])])); if (guest && result) $('pbody').append(el('p', '', '部屋主が次の試合を始めるのを待っています。')); (result && guest ? $('toOpt') : $('resume')).focus({ preventScroll: true }); $('pause').firstElementChild.scrollTop = 0;
   }
-  $('resume').onclick = () => !over ? setPause(false) : room ? hostStart() : start();
+  // Esc: 開いていれば1つ戻り、なければオプションを開く
+  const escape = () => { if (!$('swap').hidden) $('swap').hidden = true; else if (!paused) setPause(true); else if (over) setPause(true, $('pause').dataset.view === 'result' ? 'opt' : 'result'); else setPause(false); };
+  $('resume').onclick = () => { if (!over) setPause(false); else if ($('pause').dataset.view === 'opt') setPause(true, 'result'); else room ? hostStart() : start(); };
+  $('toOpt').onclick = $('optBtn').onclick = () => setPause(true);
   $('quit').onclick = () => { if (!room) menu(); else if (room.isHost) { room.all({ k: 'lobby' }); menu(); drawRoom(); } else leave(); }; $('menuBtn').onclick = () => setPause(true);
   $('vol').oninput = e => { set.vol = +e.target.value; Sound.start(); Sound.set(set.vol); store(); };
-  $('full').onclick = () => { const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (p) p.catch(() => {}); };
+  // 全画面ではEscがブラウザに取られるので、使えるブラウザではゲームに届くようにし、使えなければ全画面が解けたときに開く
+  let byBtn = false;
+  $('full').onclick = () => { const D = document, E = D.documentElement; if (D.fullscreenElement) { byBtn = true; D.exitFullscreen().catch(() => {}); } else if (E.requestFullscreen) E.requestFullscreen().then(() => navigator.keyboard && navigator.keyboard.lock && navigator.keyboard.lock(['Escape'])).catch(() => {}); };
+  addEventListener('fullscreenchange', () => { if (document.fullscreenElement) return; if (!byBtn && !paused) setPause(true); byBtn = false; });
+  // レティクル。マウスカーソルの絵として作る
+  const XC = { 白: '#ffffff', 黄: '#ffe14d', 緑: '#4dff6a', 水色: '#4de8ff', 桃: '#ff6ad5', 赤: '#ff3b3b', 黒: '#111111' };
+  const xsvg = () => { const w = set.xw, p = 'M16 3v6M16 23v6M3 16h6M23 16h6', o = parseInt(set.xc.slice(1, 3), 16) * .3 + parseInt(set.xc.slice(3, 5), 16) * .59 + parseInt(set.xc.slice(5), 16) * .11 < 60 ? '#ffffff' : '#0d3640';
+    return `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none'><path d='${p}' stroke='${o}' stroke-width='${w + 2.4}' stroke-linecap='square'/><circle cx='16' cy='16' r='${1 + w * .45 + 1.1}' fill='${o}'/><path d='${p}' stroke='${set.xc}' stroke-width='${w}'/><circle cx='16' cy='16' r='${1 + w * .45}' fill='${set.xc}'/></svg>`).replace(/'/g, '%27')}")`; };
+  function reticle() { const u = xsvg(), c = set.xc.toLowerCase(); document.documentElement.style.setProperty('--cur', u + ' 16 16'); $('xprev').style.backgroundImage = `${u},linear-gradient(90deg,#efc98c 50%,#26485a 50%)`; $('xw').value = set.xw; $('xwv').textContent = set.xw; let hit = false; for (const b of $('xcs').querySelectorAll('button')) { const on = b.dataset.c === c; hit = hit || on; b.setAttribute('aria-pressed', on); } const f = $('xfree'); f.value = c; f.classList.toggle('on', !hit); }
+  for (const n in XC) { const b = el('button'); b.dataset.c = XC[n]; b.style.background = XC[n]; b.setAttribute('aria-label', n); b.title = n; b.onclick = () => { set.xc = XC[n]; store(); reticle(); }; $('xcs').append(b); }
+  { const f = el('input'); f.type = 'color'; f.id = 'xfree'; f.title = '好きな色'; f.setAttribute('aria-label', '好きな色'); f.oninput = () => { set.xc = f.value; store(); reticle(); }; $('xcs').append(f); }
+  $('xw').oninput = e => { set.xw = +e.target.value; store(); reticle(); }; reticle();
 
   // ---- 友達と遊ぶ部屋 ----
   const canNet = typeof Peer !== 'undefined' && !!window.RTCPeerConnection && window.top === window;
@@ -103,10 +123,10 @@
 
   // ---- 入力 ----
   addEventListener('keydown', e => {
-    if (!playing) return; const k = e.code; if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
-    if (e.target.tagName === 'INPUT' && k !== 'Escape') return;
+    const k = e.code; if (k === 'Escape') { if (e.isComposing || e.repeat) return; e.preventDefault(); escape(); return; }
+    if (!playing || e.target.tagName === 'INPUT') return;
     if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k) && !paused) e.preventDefault();
-    if (k === 'Escape' || k === 'KeyP') { if (!$('swap').hidden) $('swap').hidden = true; else if (!over && !e.repeat) setPause(!paused); return; }
+    if (k === 'KeyP') { if (!e.repeat) escape(); return; }
     if (k === 'KeyH' && !e.repeat) { $('swap').hidden ? openSwap() : $('swap').hidden = true; return; }
     if (k === 'Tab' && !paused && !e.repeat) { $('board').replaceChildren(...tables()); $('board').hidden = false; }
     if (!paused) keys.add(k);
@@ -142,14 +162,21 @@
   }
   const toast = (m, big) => { const t = $('toast'); t.replaceChildren(...(Array.isArray(m) ? m : [m])); toastT = big || 1.8; };
   const banner = (m, s, T = 2.2) => { $('banner').replaceChildren(m, ...(s ? [el('small', '', s)] : [])); bannerT = T; };
+  // ウルト発動の知らせ。自分は画面上の帯、ほかの人は左の札。画面のふちも光らせる
+  function ultShow(h, p) {
+    const ally = h.team === p.team, D = h.def, own = h === p, f = $('flash'); f.style.setProperty('--c', own ? D.color : ally ? '#1c8ee6' : '#e5383b'); f.className = ''; void f.offsetWidth; f.className = own ? 'own' : 'on';
+    if (own) { const c = $('cutin'); c.hidden = true; void c.offsetWidth; c.style.setProperty('--c', D.color); c.querySelector('b').textContent = D.kit.q[0]; c.querySelector('span').textContent = `「${D.line}」`; c.hidden = false; portrait(c.firstChild, h.id, 0, 1.1); clearTimeout(cutT); cutT = setTimeout(() => { c.hidden = true; }, 1500); return; }
+    const d = el('div', ally ? '' : 'b'), v = el('canvas'), x = el('p'); x.append(el('small', '', `${ally ? '味方' : '敵'}のウルト / ${h.name || D.name}`), el('b', '', D.kit.q[0]), el('span', '', `「${D.line}」`)); d.append(v, x); $('ultline').append(d); portrait(v, h.id, ally ? 0 : 1, 1); while ($('ultline').children.length > 3) $('ultline').firstChild.remove(); setTimeout(() => d.remove(), 3200);
+  }
+  let cutT = 0;
   function onEvent(e) {
     const p = g.player; if (!p) return; const mine = T => T === p.team;
     if (e.type === 'round') { const m = g.world.map.name; banner(g.escort ? m : `ラウンド${g.round} ${m}`, g.escort ? (mine(g.atkTeam) ? '荷車に近づいて、終点まで運べ' : '荷車を止めろ') : '中央の拠点を確保せよ', 4); toast('左クリックで攻撃、Shift・E・右クリックでアビリティ。Hでヒーロー変更', 5); if (touch.on) toast('左で移動、右で狙って攻撃', 5); }
     if (e.type === 'go') banner('試合開始', '', 1.4); if (e.type === 'open') banner('拠点解放', '', 1.6);
     if (e.type === 'captured') banner(mine(e.team) ? '拠点を確保した' : '拠点を奪われた'); if (e.type === 'check') banner('チェックポイント到達', '残り時間 +2:00'); if (e.type === 'overtime') banner('オーバータイム', '最後の攻防');
     if (e.type === 'roundend') banner(mine(e.team) ? 'ラウンド勝利' : 'ラウンド敗北', g.escort ? '' : `${g.wins[p.team]} 対 ${g.wins[1 - p.team]}`, 4);
-    if (e.type === 'over') { over = 1; setPause(true, true); }
-    if (e.type === 'ult') { const d = el('div', mine(e.h.team) ? '' : 'b', `${e.h.def.name}「${e.h.def.line}」`); $('ultline').append(d); setTimeout(() => d.remove(), 2600); }
+    if (e.type === 'over') { over = 1; setPause(true, 'result'); }
+    if (e.type === 'ult') ultShow(e.h, p);
     if (e.type === 'kill') { if (e.src === p) toast(['撃破 ', el('b', '', e.h.name || e.h.def.name)]); if (e.h === p) { txt('deadby', e.fall ? '海に落ちた' : e.src ? `${e.src.name || e.src.def.name}に倒された` : '倒された'); mouse.l = mouse.r = false; } const f = el('div'); const s = (h, i) => el('span', (mine(h.team) ? 'a' : 'b') + (h === p ? ' me' : ''), h.name || HEROES[i].name); if (e.src) f.append(s(e.src, e.src.id)); f.append(el('span', '', e.fall ? '落下' : '撃破'), s(e.h, e.h.id)); $('feed').append(f); while ($('feed').children.length > 5) $('feed').firstChild.remove(); setTimeout(() => f.remove(), 6000); }
     if (e.type === 'hurt' && e.src === p && e.h !== p) { const h = $('hit'); h.style.left = mouse.x + 'px'; h.style.top = mouse.y + 'px'; h.style.opacity = touch.on ? 0 : 1; hitT = .1; h.style.scale = e.crit ? 1.5 : 1; }
     if (e.type === 'revive' && e.h === p) toast('復活した');

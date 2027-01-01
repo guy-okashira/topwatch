@@ -26,7 +26,7 @@ const Sound = {
       case 'blink': this.tone(400, 1500, .12, .16 * v, 'sine'); break; case 'cast': this.tone(520, 720, .1, .08 * v); break; case 'sonar': this.tone(880, 860, .5, .15 * v, 'sine'); break;
       case 'pack': case 'revive': [523, 659, 784].forEach((f, i) => this.tone(f, f, .18, .13 * v, 'triangle', i * .06)); break;
       case 'reload': if (e.h === me) this.noise(3000, 1500, .05, .12, 'bandpass'); break; case 'splash': this.noise(1800, 300, .6, .4 * v); break;
-      case 'ult': { const mine = !me || e.h.team === me.team; (mine ? [392, 523, 659, 784] : [233, 277, 349, 466]).forEach((f, i) => this.tone(f, f * 1.01, .7, .13, 'sawtooth', i * .07)); break; }
+      case 'ult': { const mine = !me || e.h.team === me.team, own = e.h === me; if (me) { this.tone(own ? 130 : 95, 34, .7, own ? .6 : .4, 'sine'); this.noise(300, 5200, .45, own ? .3 : .18, 'bandpass'); } (mine ? [392, 523, 659, 784] : [233, 277, 349, 466]).forEach((f, i) => this.tone(f, f * 1.01, .7, .13, 'sawtooth', i * .07)); break; }
       case 'go': case 'open': [523, 784].forEach((f, i) => this.tone(f, f, .25, .2, 'triangle', i * .12)); break;
       case 'captured': case 'check': [392, 523, 784].forEach((f, i) => this.tone(f, f, .35, .2, 'triangle', i * .11)); break; case 'overtime': [700, 700, 700].forEach((f, i) => this.tone(f, f * .98, .14, .2, 'square', i * .2)); break;
       case 'roundend': (me && e.team === me.team ? [523, 659, 784, 1046] : [392, 349, 311, 262]).forEach((f, i) => this.tone(f, f, .5, .22, 'triangle', i * .15)); break;

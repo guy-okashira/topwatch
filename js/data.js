@@ -66,7 +66,7 @@ const HEROES = {
   minamo: {
     name: 'ミナモ', en: 'MINAMO', role: 'sup', hp: 225, speed: 232, r: 18, color: '#35b6c9', pref: 300,
     tag: '癒やしの水流で味方を支え続ける',
-    line: '流れは、途切れない!', ammo: 24, reload: 1.3, ultCost: 1800,
+    line: '流れは、途切れない!', ammo: 24, reload: 1.3, ultCost: 2000,
     kit: {
       fire: ['水弾', '敵を少し追いかける水の弾'],
       alt: ['癒やしの水流', '長押しで近くの味方を回復し続ける'],
@@ -78,7 +78,7 @@ const HEROES = {
   kohaku: {
     name: 'コハク', en: 'KOHAKU', role: 'sup', hp: 225, speed: 236, r: 18, color: '#e0527d', pref: 230,
     tag: 'そばにいるだけで味方を助けるDJ',
-    line: 'ボリューム、最大!', ammo: 20, reload: 1.2, ultCost: 2500,
+    line: 'ボリューム、最大!', ammo: 20, reload: 1.2, ultCost: 3000,
     kit: {
       fire: ['音弾', '4連射の音のかたまり'],
       alt: ['重低音', '敵を吹き飛ばす。海に落とせば一撃', 4],

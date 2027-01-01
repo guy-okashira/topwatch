@@ -67,7 +67,7 @@ class Renderer {
       case 'kill': P(26, e.x, e.y, { v: 330, T: .7, s: 9, f: [TEAM[e.h.team], TEAM_SOFT[e.h.team], '#fff', e.h.def.color] }); F({ k: 'ring', x: e.x, y: e.y, r: 70, f: '#fff' }, .3); break;
       case 'splash': F({ k: 'ring', x: e.x, y: e.y, r: 80, f: '#fff' }, .7); P(28, e.x, e.y, { v: 260, T: .7, s: 10, f: ['#fff', '#9be4ee'] }); break;
       case 'spawn': case 'revive': F({ k: 'ring', x: e.x, y: e.y, r: 90, f: e.type === 'revive' ? '#ffe27a' : TEAM[e.h.team] }, .7); if (e.type === 'revive') P(22, e.x, e.y, { v: 200, T: .9, s: 7, f: ['#ffe27a', '#fff'] }); break;
-      case 'ult': F({ k: 'ring', x: e.x, y: e.y, r: 170, f: e.h.def.color }, .6); break;
+      case 'ult': { const f = e.h.def.color, me1 = e.h === me; F({ k: 'ult', h: e.h, f, tc: TEAM[e.h.team], r: me1 ? 250 : 210 }, 1.15); F({ k: 'ring', x: e.x, y: e.y, r: 330, f: '#fff' }, .45); F({ k: 'ring', x: e.x, y: e.y, r: 260, f }, .8); P(46, e.x, e.y, { v: 720, T: .9, s: 10, f: [f, '#fff', '#ffe27a', TEAM_SOFT[e.h.team]] }); if (me && dist(me, e) < 900) this.shake = Math.min(14, this.shake + (me1 ? 12 : 7)); break; }
       case 'pack': P(10, e.x, e.y, { v: 130, T: .5, s: 6, f: ['#4bd07a', '#fff'] }); break;
     }
   }
@@ -167,7 +167,7 @@ class Renderer {
     c.fillStyle = 'rgba(70,35,55,.32)'; c.beginPath(); c.ellipse(h.x + 5 + z * 40, h.y + 7 + z * 55, h.r * 1.02, h.r * .96, 0, 0, 7); c.fill();
     c.strokeStyle = col; c.lineWidth = h === me ? 4 : 3; c.globalAlpha = .95; c.beginPath(); c.arc(h.x, h.y, h.r + 7, 0, 7); c.stroke(); c.globalAlpha = 1;
     if (h === me) { c.fillStyle = '#fff'; c.save(); c.translate(h.x, h.y); c.rotate(h.aim); c.beginPath(); c.moveTo(h.r + 19, 0); c.lineTo(h.r + 10, -6); c.lineTo(h.r + 10, 6); c.fill(); c.restore(); }
-    if (h.buff.rage > 0 || h.buff.visor > 0) { c.fillStyle = h.buff.rage > 0 ? 'rgba(255,226,122,.45)' : 'rgba(255,122,46,.35)'; c.beginPath(); c.arc(h.x, h.y, h.r + 15 + Math.sin(t * 20) * 3, 0, 7); c.fill(); }
+    if (h.buff.rage > 0 || h.buff.visor > 0 || h.buff.tide > 0) this.aura(c, h, t); if (h.buff.rage > 0 || h.buff.visor > 0) { c.fillStyle = h.buff.rage > 0 ? 'rgba(255,226,122,.45)' : 'rgba(255,122,46,.35)'; c.beginPath(); c.arc(h.x, h.y, h.r + 15 + Math.sin(t * 20) * 3, 0, 7); c.fill(); }
     const stun = h.stun > .2; c.save(); c.translate(h.x, h.y - z * 30); c.scale(s, s); c.rotate(h.aim + (stun ? Math.sin(t * 5) * .5 : 0)); if (h.invuln > 0) c.globalAlpha = .6;
     drawHero(c, h.id, { team: col === TEAM[0] ? 0 : 1, move: h.moveT, walk: clamp(hyp(h.vx, h.vy) / 150, 0, 1), fire: h.input.fire && h.fireCd > 0 && h.def.ammo, t, swing: h.swing / .3, draw: h.draw, barrier: h.barrier, rage: h.buff.rage > 0, song: h.song });
     if (h.flash > 0) { c.globalAlpha = h.flash * 4; c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, 19, 0, 7); c.fill(); } c.restore();
@@ -175,6 +175,10 @@ class Renderer {
     if (h.over > 1) { c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 3; c.beginPath(); c.arc(h.x, h.y, h.r + 12, 0, 7); c.stroke(); c.fillStyle = 'rgba(190,232,255,.25)'; c.fill(); }
     if (h.barrier) this.shield(c, g, h, col, h === me); else h.barLag = h.barHp / 1100;
     if (h.act && h.act.type === 'revive') { const a = h.act; c.strokeStyle = '#ffe27a'; c.lineWidth = 7; c.beginPath(); c.arc(a.who.x, a.who.y, 34, -1.57, -1.57 + TAU * (1 - a.t / a.T)); c.stroke(); }
+  }
+  aura(c, h, t) { // ウルトの効果が続いている間の光
+    c.save(); c.translate(h.x, h.y); c.rotate(t * (this.calm ? .4 : 2.2)); c.fillStyle = h.def.color; c.strokeStyle = INK; c.lineWidth = 1.5; const R = h.r + 21 + Math.sin(t * 9) * 3;
+    for (let i = 0; i < 8; i++) { c.rotate(TAU / 8); c.beginPath(); c.moveTo(R - 5, -7); c.lineTo(R + (i % 2 ? 9 : 16), 0); c.lineTo(R - 5, 7); c.closePath(); c.fill(); c.stroke(); } c.restore();
   }
   silhouette(c, h) { // 建物の向こうの味方。形だけを1色で描く
     const n = 160, o = this.sil || (this.sil = document.createElement('canvas')); if (o.width !== n) o.width = o.height = n; const q = o.getContext('2d'), s = h.r / 20 * 2;
@@ -234,6 +238,12 @@ class Renderer {
       else if (f.k === 'boom') { c.fillStyle = '#ffb01f'; c.beginPath(); c.arc(f.x, f.y, f.r * Math.sqrt(u), 0, 7); c.fill(); c.fillStyle = '#fff6d8'; c.beginPath(); c.arc(f.x, f.y, f.r * .7 * Math.sqrt(u) * a, 0, 7); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 7 * a; c.beginPath(); c.arc(f.x, f.y, f.r * Math.sqrt(u), 0, 7); c.stroke(); }
       else if (f.k === 'dust') { c.strokeStyle = '#f8e6c2'; c.lineWidth = 22 * a; c.beginPath(); c.arc(f.x, f.y, f.r * Math.sqrt(u), 0, 7); c.stroke(); }
       else if (f.k === 'quake') { c.strokeStyle = '#7a4a35'; c.lineWidth = 7 * a + 1; for (let i = -3; i <= 3; i++) { const b = f.a + i * .22; c.beginPath(); c.moveTo(f.x, f.y); for (let d = 40; d <= f.r * Math.min(1, u * 5); d += 34) { const w = Math.sin(d * 1.7 + i * 5) * .05; c.lineTo(f.x + Math.cos(b + w) * d, f.y + Math.sin(b + w) * d); } c.stroke(); } c.fillStyle = 'rgba(255,176,31,.35)'; c.beginPath(); c.moveTo(f.x, f.y); c.arc(f.x, f.y, f.r * Math.min(1, u * 5), f.a - .75, f.a + .75); c.fill(); }
+      else if (f.k === 'ult') { // 発動した人を中心に、光の筋と光輪。見えなくなったら描かない
+        const h = f.h; if (h.dead || !h.vis) continue; const q = Math.min(1, u * 5), R = f.r * (1 - (1 - q) ** 3); c.save(); c.translate(h.x, h.y);
+        const gr = c.createRadialGradient(0, 0, 0, 0, 0, R); gr.addColorStop(0, '#fff'); gr.addColorStop(.3, f.f); gr.addColorStop(1, f.f + '00'); c.globalAlpha = a * .75; c.fillStyle = gr; c.beginPath(); c.arc(0, 0, R, 0, 7); c.fill();
+        c.globalAlpha = Math.min(1, a * 1.6); c.rotate(this.calm ? 0 : u * 1.1); for (let i = 0; i < 12; i++) { c.rotate(TAU / 12); const L = R * (i % 2 ? 1.25 : .85), w = (i % 2 ? 9 : 15) * a; c.fillStyle = i % 2 ? '#fff' : f.f; c.beginPath(); c.moveTo(h.r + 10, -w); c.lineTo(L, 0); c.lineTo(h.r + 10, w); c.fill(); }
+        c.strokeStyle = INK; c.lineWidth = 11 * a + 3; c.beginPath(); c.arc(0, 0, h.r + 16 + 10 * a, 0, 7); c.stroke(); c.strokeStyle = f.tc; c.lineWidth = 7 * a + 2; c.stroke(); c.restore();
+      }
       else if (f.k === 'arc') { const h = f.h; c.strokeStyle = '#fff'; c.lineWidth = f.r * .28 * a; c.beginPath(); c.arc(h.x, h.y, f.r * .78, h.aim + 1 - u * 2, h.aim + 1); c.stroke(); }
       else if (f.k === 'wave') { c.strokeStyle = '#ff9dbd'; for (let i = 0; i < 3; i++) { c.lineWidth = 12 * a; c.beginPath(); c.arc(f.x, f.y, Math.max(5, f.r * (u * 1.1 - i * .16)), f.a - .6, f.a + .6); c.stroke(); } }
       else if (f.k === 'ghost') { c.save(); c.globalAlpha = a * .5; c.translate(f.x, f.y); c.rotate(f.a); c.scale(f.r / 20, f.r / 20); drawHero(c, f.id, { team: f.team }); c.restore(); }
