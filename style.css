@@ -96,3 +96,4 @@ button:disabled{opacity:.5;cursor:default}#lag{font:700 15px/1 var(--num);backgr
 @media(max-height:500px){#tl{left:8px;top:8px;gap:4px}#map,#map.wide{width:112px}#ultline{font-size:12px}}
 .pt span{white-space:nowrap}
 @media(min-width:861px) and (max-width:1270px) and (min-height:501px){#tl{top:66px}}
+#ver{align-self:center;font-size:13px;font-weight:800;background:#0d3640c8;color:#fff;padding:2px 8px;white-space:nowrap}
